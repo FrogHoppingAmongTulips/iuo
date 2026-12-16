@@ -87,7 +87,7 @@ export function QrModal({ link, onClose }: QrModalProps) {
                 onClick={onClose}
                 className="shrink-0 text-xs text-[#8da8ff] transition hover:text-white"
               >
-                Закрыть
+                Close
               </button>
             </div>
 
@@ -108,7 +108,7 @@ export function QrModal({ link, onClose }: QrModalProps) {
               onClick={() => void handleCopy()}
               className="mt-5 w-full rounded-full bg-white py-2.5 text-xs font-medium text-[#020826] transition hover:bg-[#dfe8ff] active:scale-[0.99]"
             >
-              {copied ? "Скопировано" : "Скопировать ссылку"}
+              {copied ? "Copied" : "Copy link"}
             </button>
           </motion.div>
         </motion.div>

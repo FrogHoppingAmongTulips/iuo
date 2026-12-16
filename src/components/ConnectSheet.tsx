@@ -39,11 +39,11 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
 
     const parsedPort = Number.parseInt(port.trim(), 10);
     if (!name.trim() || !host.trim() || !username.trim() || !password) {
-      setError("Заполните название, IP, пользователя и пароль.");
+      setError("Fill in name, IP, username, and password.");
       return;
     }
     if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
-      setError("Порт должен быть от 1 до 65535.");
+      setError("Port must be between 1 and 65535.");
       return;
     }
 
@@ -60,9 +60,9 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
       setPhase("entering");
       timerRef.current = window.setTimeout(() => {
         onConnected(server);
-      }, 360);
+      }, 320);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось подключиться к серверу.");
+      setError(err instanceof Error ? err.message : "Failed to connect to server.");
       setPhase("idle");
     }
   };
@@ -70,20 +70,20 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
   const fields = (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
-        <label className="mb-1.5 block text-xs text-[#9cb4ff]">Название</label>
+        <label className="mb-1.5 block text-xs font-medium text-[#c8d8ff]">Name</label>
         <input
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="DE-1"
           disabled={isBusy}
-          className="w-full rounded-xl border border-[#6e90ff]/25 bg-[#030b33]/85 px-4 py-3 text-sm text-white placeholder-[#5670ba] outline-none transition focus:border-white"
+          className="w-full rounded-xl border border-[#6e90ff]/28 bg-[#030b33]/92 px-4 py-3 text-sm text-white placeholder-[#5670ba] outline-none transition focus:border-white"
         />
       </div>
 
       <div className="grid grid-cols-12 gap-3">
         <div className="col-span-8">
-          <label className="mb-1.5 block text-xs text-[#9cb4ff]">IP</label>
+          <label className="mb-1.5 block text-xs font-medium text-[#c8d8ff]">IP</label>
           <input
             type="text"
             value={host}
@@ -92,24 +92,24 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
             autoCapitalize="off"
             autoCorrect="off"
             disabled={isBusy}
-            className="mono-nums w-full rounded-xl border border-[#6e90ff]/25 bg-[#030b33]/85 px-4 py-3 text-sm text-white placeholder-[#5670ba] outline-none transition focus:border-white"
+            className="mono-nums w-full rounded-xl border border-[#6e90ff]/28 bg-[#030b33]/92 px-4 py-3 text-sm text-white placeholder-[#5670ba] outline-none transition focus:border-white"
           />
         </div>
         <div className="col-span-4">
-          <label className="mb-1.5 block text-xs text-[#9cb4ff]">Порт</label>
+          <label className="mb-1.5 block text-xs font-medium text-[#c8d8ff]">Port</label>
           <input
             type="number"
             value={port}
             onChange={(e) => setPort(e.target.value)}
             disabled={isBusy}
-            className="mono-nums w-full rounded-xl border border-[#6e90ff]/25 bg-[#030b33]/85 px-4 py-3 text-sm text-white placeholder-[#5670ba] outline-none transition focus:border-white"
+            className="mono-nums w-full rounded-xl border border-[#6e90ff]/28 bg-[#030b33]/92 px-4 py-3 text-sm text-white placeholder-[#5670ba] outline-none transition focus:border-white"
           />
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="mb-1.5 block text-xs text-[#9cb4ff]">Пользователь</label>
+          <label className="mb-1.5 block text-xs font-medium text-[#c8d8ff]">Username</label>
           <input
             type="text"
             value={username}
@@ -117,11 +117,11 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
             autoCapitalize="off"
             autoCorrect="off"
             disabled={isBusy}
-            className="mono-nums w-full rounded-xl border border-[#6e90ff]/25 bg-[#030b33]/85 px-4 py-3 text-sm text-white placeholder-[#5670ba] outline-none transition focus:border-white"
+            className="mono-nums w-full rounded-xl border border-[#6e90ff]/28 bg-[#030b33]/92 px-4 py-3 text-sm text-white placeholder-[#5670ba] outline-none transition focus:border-white"
           />
         </div>
         <div>
-          <label className="mb-1.5 block text-xs text-[#9cb4ff]">Пароль</label>
+          <label className="mb-1.5 block text-xs font-medium text-[#c8d8ff]">Password</label>
           <div className="relative">
             <input
               type={showPassword ? "text" : "password"}
@@ -130,14 +130,14 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
               placeholder="••••••••"
               autoComplete="off"
               disabled={isBusy}
-              className="w-full rounded-xl border border-[#6e90ff]/25 bg-[#030b33]/85 py-3 pr-16 pl-4 text-sm text-white placeholder-[#5670ba] outline-none transition focus:border-white"
+              className="w-full rounded-xl border border-[#6e90ff]/28 bg-[#030b33]/92 py-3 pr-14 pl-4 text-sm text-white placeholder-[#5670ba] outline-none transition focus:border-white"
             />
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
-              className="absolute top-1/2 right-3 -translate-y-1/2 text-[11px] text-[#8da8ff] transition hover:text-white"
+              className="absolute top-1/2 right-3 -translate-y-1/2 text-[11px] text-[#9cb4ff] transition hover:text-white"
             >
-              {showPassword ? "скрыть" : "показать"}
+              {showPassword ? "hide" : "show"}
             </button>
           </div>
         </div>
@@ -162,10 +162,10 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
         className="mt-2 w-full rounded-full bg-white py-3.5 text-sm font-medium text-[#020826] transition hover:bg-[#dfe8ff] active:scale-[0.99] disabled:opacity-65"
       >
         {phase === "connecting"
-          ? "Подключение..."
+          ? "Connecting..."
           : phase === "entering"
-            ? "Готово"
-            : "Подключить"}
+            ? "Connected"
+            : "Connect"}
       </button>
     </form>
   );
@@ -182,7 +182,7 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
         <motion.div
           initial={{ opacity: 0, y: 12 }}
           animate={phase === "entering" ? { opacity: 0, y: -12 } : { opacity: 1, y: 0 }}
-          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
           className="relative z-10 w-full max-w-[420px] px-6"
         >
           <h1 className="mb-10 text-center text-3xl font-semibold tracking-[0.18em] text-white lowercase">
@@ -210,11 +210,11 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: 12 }}
-        transition={{ duration: 0.24 }}
+        transition={{ duration: 0.22 }}
         className="w-full max-w-[440px] rounded-2xl bg-[#040e3b] p-7 shadow-[0_32px_90px_rgba(0,0,0,0.65)]"
       >
         <div className="mb-6 flex items-center justify-between">
-          <h2 className="text-lg font-medium text-white">Новый сервер</h2>
+          <h2 className="text-lg font-medium text-white">Add Server</h2>
           {onClose && (
             <button
               type="button"
@@ -222,7 +222,7 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
               disabled={isBusy}
               className="text-xs text-[#8da8ff] transition hover:text-white disabled:opacity-40"
             >
-              Закрыть
+              Close
             </button>
           )}
         </div>

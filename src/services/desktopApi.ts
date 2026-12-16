@@ -4,10 +4,11 @@ import type {
   BootstrapData,
   ClientItem,
   ClientLinksData,
-  PortsData,
+  NetworkProbe,
   ProtocolItem,
+  RoutingMode,
   ServerItem,
-  ServerSummary,
+  VpnStatus,
 } from "../types";
 
 function extractErrorMessage(err: unknown): string {
@@ -20,7 +21,7 @@ function extractErrorMessage(err: unknown): string {
       return obj.message;
     }
   }
-  return "Непредвиденная ошибка при выполнении операции.";
+  return "Unexpected error while executing command.";
 }
 
 async function callCommand<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -51,9 +52,22 @@ function createPreviewApi() {
   let nextClientId = 3;
   const mode = getPreviewMode();
   const startHero = mode === "hero";
-  const startEmptyProto = mode === "fresh";
+  const startFresh = mode === "fresh";
   let activeServerId: number | null = startHero ? null : 1;
-  let activeScreen = "dashboard";
+  let activeScreen = mode === "servers" ? "servers" : "vpn";
+
+  let vpnStatus: VpnStatus = {
+    connected: false,
+    server_id: null,
+    server_name: null,
+    protocol: null,
+    protocol_title: null,
+    routing_mode: "global",
+    local_http_port: 10809,
+    local_socks_port: 10808,
+    public_ip: "203.0.113.9",
+    latency_ms: 42,
+  };
 
   const servers: ServerItem[] = startHero
     ? []
@@ -83,7 +97,7 @@ function createPreviewApi() {
         title: "VLESS REALITY Vision",
         transport: "TCP",
         port: 443,
-        enabled: !startEmptyProto,
+        enabled: !startFresh,
       },
       {
         id: "vless_xhttp",
@@ -97,7 +111,7 @@ function createPreviewApi() {
         title: "Hysteria 2",
         transport: "UDP",
         port: 443,
-        enabled: !startEmptyProto,
+        enabled: !startFresh,
       },
     ],
     2: [
@@ -108,10 +122,10 @@ function createPreviewApi() {
   };
 
   const clientsByServer: Record<number, ClientItem[]> = {
-    1: startEmptyProto
+    1: startFresh
       ? []
       : [
-          { id: 1, server_id: 1, name: "Максим" },
+          { id: 1, server_id: 1, name: "MacBook" },
           { id: 2, server_id: 1, name: "iPhone" },
         ],
     2: [],
@@ -121,7 +135,7 @@ function createPreviewApi() {
 
   return {
     bootstrap: async (): Promise<BootstrapData> => {
-      await delay(120);
+      await delay(100);
       return {
         ui_state: { active_server_id: activeServerId, active_screen: activeScreen },
         servers: [...servers],
@@ -132,7 +146,7 @@ function createPreviewApi() {
       activeScreen = screen;
     },
     addServer: async (payload: AddServerPayload): Promise<ServerItem> => {
-      await delay(350);
+      await delay(300);
       const id = nextServerId++;
       const created: ServerItem = {
         id,
@@ -152,54 +166,29 @@ function createPreviewApi() {
       return created;
     },
     deleteServer: async (id: number) => {
+      if (vpnStatus.server_id === id) {
+        vpnStatus = { ...vpnStatus, connected: false, server_id: null, server_name: null };
+      }
       const idx = servers.findIndex((s) => s.id === id);
       if (idx >= 0) {
         servers.splice(idx, 1);
       }
     },
     wipeServer: async (id: number) => {
-      await delay(400);
+      await delay(350);
+      if (vpnStatus.server_id === id) {
+        vpnStatus = { ...vpnStatus, connected: false, server_id: null, server_name: null };
+      }
       const idx = servers.findIndex((s) => s.id === id);
       if (idx >= 0) {
         servers.splice(idx, 1);
       }
     },
-    getSummary: async (id: number): Promise<ServerSummary> => {
-      const srv = servers.find((s) => s.id === id) ?? servers[0];
-      const activeProtos = (protocolsByServer[id] ?? []).filter((p) => p.enabled).length;
-      const clientsCount = (clientsByServer[id] ?? []).length;
-      return {
-        server: srv,
-        hostname: srv.name,
-        uptime_seconds: 0,
-        uptime_label: "—",
-        load_avg: [0, 0, 0],
-        cpu_cores: 1,
-        cpu_usage_percent: 0,
-        ram_used_mb: 0,
-        ram_total_mb: 0,
-        ram_usage_percent: 0,
-        disk_used_gb: 0,
-        disk_total_gb: 0,
-        disk_usage_percent: 0,
-        net_rx_label: "0 Б",
-        net_tx_label: "0 Б",
-        xray_status: activeProtos > 0 ? "работает" : "остановлен",
-        xray_version: "v26.11.9",
-        active_protocols: activeProtos,
-        clients_count: clientsCount,
-      };
-    },
-    getPorts: async (_id: number): Promise<PortsData> => ({ checks: [], ports: [] }),
-    restartXray: async () => {
-      await delay(300);
-      return { status: "работает" };
-    },
     listProtocols: async (id: number): Promise<ProtocolItem[]> => [
       ...(protocolsByServer[id] ?? []),
     ],
     installProtocol: async (id: number, kind: string): Promise<ProtocolItem[]> => {
-      await delay(450);
+      await delay(400);
       const list = protocolsByServer[id] ?? [];
       protocolsByServer[id] = list.map((item) =>
         item.id === kind ? { ...item, enabled: true } : item,
@@ -207,31 +196,21 @@ function createPreviewApi() {
       return [...protocolsByServer[id]];
     },
     removeProtocol: async (id: number, kind: string): Promise<ProtocolItem[]> => {
-      await delay(350);
+      await delay(300);
       const list = protocolsByServer[id] ?? [];
       protocolsByServer[id] = list.map((item) =>
         item.id === kind ? { ...item, enabled: false } : item,
       );
+      if (vpnStatus.server_id === id && vpnStatus.protocol === kind) {
+        vpnStatus = { ...vpnStatus, connected: false, protocol: null, protocol_title: null };
+      }
       return [...protocolsByServer[id]];
-    },
-    toggleProtocol: async (id: number, kind: string) => {
-      await delay(350);
-      const list = protocolsByServer[id] ?? [];
-      let enabled = false;
-      protocolsByServer[id] = list.map((item) => {
-        if (item.id === kind) {
-          enabled = !item.enabled;
-          return { ...item, enabled };
-        }
-        return item;
-      });
-      return { enabled, protocols: [...protocolsByServer[id]] };
     },
     listClients: async (id: number): Promise<ClientItem[]> => [
       ...(clientsByServer[id] ?? []),
     ],
     createClient: async (id: number, name: string): Promise<ClientItem> => {
-      await delay(220);
+      await delay(200);
       const item: ClientItem = { id: nextClientId++, server_id: id, name };
       clientsByServer[id] = [...(clientsByServer[id] ?? []), item];
       return item;
@@ -261,6 +240,54 @@ function createPreviewApi() {
             uri,
           };
         }),
+      };
+    },
+    getVpnStatus: async (): Promise<VpnStatus> => ({ ...vpnStatus }),
+    connectVpn: async (
+      serverId: number,
+      protocol?: string,
+      routingMode: RoutingMode = "global",
+    ): Promise<VpnStatus> => {
+      await delay(450);
+      const srv = servers.find((s) => s.id === serverId);
+      const protos = (protocolsByServer[serverId] ?? []).filter((p) => p.enabled);
+      const chosen = protos.find((p) => p.id === protocol) ?? protos[0];
+      if (!srv || !chosen) {
+        throw new Error("Install at least one protocol on this server first.");
+      }
+      vpnStatus = {
+        connected: true,
+        server_id: srv.id,
+        server_name: srv.name,
+        protocol: chosen.id,
+        protocol_title: chosen.title,
+        routing_mode: routingMode,
+        local_http_port: 10809,
+        local_socks_port: 10808,
+        public_ip: srv.host,
+        latency_ms: 34,
+      };
+      return { ...vpnStatus };
+    },
+    disconnectVpn: async (): Promise<VpnStatus> => {
+      await delay(200);
+      vpnStatus = {
+        ...vpnStatus,
+        connected: false,
+        server_id: null,
+        server_name: null,
+        protocol: null,
+        protocol_title: null,
+        public_ip: "203.0.113.9",
+        latency_ms: 42,
+      };
+      return { ...vpnStatus };
+    },
+    probeVpnNetwork: async (): Promise<NetworkProbe> => {
+      await delay(220);
+      return {
+        public_ip: vpnStatus.public_ip,
+        latency_ms: vpnStatus.connected ? 32 : 44,
       };
     },
   };
@@ -294,21 +321,6 @@ export const desktopApi = {
       ? previewApi.wipeServer(serverId)
       : callCommand<void>("wipe_server", { serverId }),
 
-  getSummary: (serverId: number) =>
-    isDevPreview() && previewApi
-      ? previewApi.getSummary(serverId)
-      : callCommand<ServerSummary>("get_server_summary", { serverId }),
-
-  getPorts: (serverId: number) =>
-    isDevPreview() && previewApi
-      ? previewApi.getPorts(serverId)
-      : callCommand<PortsData>("get_server_ports", { serverId }),
-
-  restartXray: (serverId: number) =>
-    isDevPreview() && previewApi
-      ? previewApi.restartXray()
-      : callCommand<{ status: string }>("restart_server_xray", { serverId }),
-
   listProtocols: (serverId: number) =>
     isDevPreview() && previewApi
       ? previewApi.listProtocols(serverId)
@@ -323,14 +335,6 @@ export const desktopApi = {
     isDevPreview() && previewApi
       ? previewApi.removeProtocol(serverId, kind)
       : callCommand<ProtocolItem[]>("remove_server_protocol", { serverId, kind }),
-
-  toggleProtocol: (serverId: number, kind: string) =>
-    isDevPreview() && previewApi
-      ? previewApi.toggleProtocol(serverId, kind)
-      : callCommand<{ enabled: boolean; protocols: ProtocolItem[] }>("toggle_server_protocol", {
-          serverId,
-          kind,
-        }),
 
   listClients: (serverId: number) =>
     isDevPreview() && previewApi
@@ -351,4 +355,30 @@ export const desktopApi = {
     isDevPreview() && previewApi
       ? previewApi.getClientLinks(serverId, clientId)
       : callCommand<ClientLinksData>("get_client_links", { serverId, clientId }),
+
+  getVpnStatus: () =>
+    isDevPreview() && previewApi
+      ? previewApi.getVpnStatus()
+      : callCommand<VpnStatus>("get_vpn_status"),
+
+  connectVpn: (serverId: number, protocol?: string, routingMode: RoutingMode = "global") =>
+    isDevPreview() && previewApi
+      ? previewApi.connectVpn(serverId, protocol, routingMode)
+      : callCommand<VpnStatus>("connect_vpn", {
+          serverId,
+          protocol: protocol ?? null,
+          routingMode,
+        }),
+
+  disconnectVpn: () =>
+    isDevPreview() && previewApi
+      ? previewApi.disconnectVpn()
+      : callCommand<VpnStatus>("disconnect_vpn"),
+
+  probeVpnNetwork: (serverId?: number) =>
+    isDevPreview() && previewApi
+      ? previewApi.probeVpnNetwork()
+      : callCommand<NetworkProbe>("probe_vpn_network", {
+          serverId: serverId ?? null,
+        }),
 };

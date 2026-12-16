@@ -26,8 +26,8 @@ export function DitherBackdrop({ active = false }: DitherBackdropProps) {
       return;
     }
 
-    const width = 320;
-    const height = 205;
+    const width = 360;
+    const height = 230;
     canvas.width = width;
     canvas.height = height;
 
@@ -43,55 +43,53 @@ export function DitherBackdrop({ active = false }: DitherBackdropProps) {
         rafId = requestAnimationFrame(render);
         return;
       }
-      if (now - lastDraw < 64) {
+      if (now - lastDraw < 75) {
         rafId = requestAnimationFrame(render);
         return;
       }
-      const dt = lastDraw === 0 ? 0.06 : Math.min(0.12, (now - lastDraw) / 1000);
+      const dt = lastDraw === 0 ? 0.075 : Math.min(0.12, (now - lastDraw) / 1000);
       lastDraw = now;
-      phase += dt * (activeRef.current ? 1.1 : 0.28);
-
-      const boost = activeRef.current ? 0.14 : 0;
+      phase += dt * (activeRef.current ? 1.2 : 0.25);
 
       for (let y = 0; y < height; y++) {
         const ny = y / height;
+        const dy = (ny - 0.5) * 2.0;
         const bayerRow = BAYER_4X4[y & 3];
         for (let x = 0; x < width; x++) {
           const nx = x / width;
-          const diag = ny - (nx * 0.72 + 0.08) + Math.sin(nx * 3.1 + phase) * 0.025;
-          const beamCore = Math.exp(-Math.pow(diag * 7.8, 2));
-          const beamHalo = Math.exp(-Math.pow((diag - 0.06) * 2.9, 2));
-          const cornerGlow = Math.exp(-Math.pow((nx - 0.14) * 2.2, 2) - Math.pow((ny - 0.18) * 2.2, 2));
-          const centerClear = Math.exp(
-            -Math.pow((nx - 0.5) * 3.3, 2) - Math.pow((ny - 0.5) * 2.9, 2),
-          );
+          const dx = (nx - 0.5) * 2.0;
 
-          const intensity = Math.max(
-            0,
-            Math.min(
-              1,
-              (beamCore * 0.78 + beamHalo * 0.36 + cornerGlow * 0.24 + boost) *
-                (1 - centerClear * 0.72),
-            ),
-          );
-
-          const threshold = (bayerRow[x & 3] + 0.5) / 16;
+          const safeEllipticalDist = Math.sqrt((dx * dx) / 0.56 + (dy * dy) / 0.72);
           const idx = (y * width + x) * 4;
 
-          if (intensity > 0.52 && intensity - 0.38 > threshold * 0.62) {
-            data[idx] = 226;
-            data[idx + 1] = 236;
+          if (safeEllipticalDist < 0.94) {
+            data[idx] = 2;
+            data[idx + 1] = 8;
+            data[idx + 2] = 38;
+            data[idx + 3] = 255;
+            continue;
+          }
+
+          const edgeFactor = Math.min(1, (safeEllipticalDist - 0.94) / 0.85);
+          const ringWave = Math.sin(safeEllipticalDist * 7.5 - phase) * 0.1 + 0.9;
+          const boost = activeRef.current ? 0.16 : 0;
+          const intensity = Math.max(0, Math.min(1, edgeFactor * edgeFactor * 0.92 * ringWave + boost * edgeFactor));
+          const threshold = (bayerRow[x & 3] + 0.5) / 16;
+
+          if (intensity > 0.78 && intensity - 0.52 > threshold * 0.5) {
+            data[idx] = 178;
+            data[idx + 1] = 204;
             data[idx + 2] = 255;
             data[idx + 3] = 255;
-          } else if (intensity > threshold * 0.75) {
-            data[idx] = 8;
+          } else if (intensity > threshold * 0.85) {
+            data[idx] = 10;
             data[idx + 1] = 44;
-            data[idx + 2] = 242;
+            data[idx + 2] = 235;
             data[idx + 3] = 255;
-          } else if (intensity > threshold * 0.36) {
+          } else if (intensity > threshold * 0.42) {
             data[idx] = 5;
-            data[idx + 1] = 22;
-            data[idx + 2] = 132;
+            data[idx + 1] = 20;
+            data[idx + 2] = 118;
             data[idx + 3] = 255;
           } else {
             data[idx] = 2;
@@ -114,7 +112,7 @@ export function DitherBackdrop({ active = false }: DitherBackdropProps) {
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 h-full w-full object-cover opacity-85"
+      className="pointer-events-none fixed inset-0 h-full w-full object-cover opacity-90"
       style={{ imageRendering: "pixelated" }}
     />
   );

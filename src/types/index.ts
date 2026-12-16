@@ -1,4 +1,6 @@
-export type ScreenTab = "dashboard" | "protocols" | "clients";
+export type ScreenTab = "vpn" | "servers";
+
+export type RoutingMode = "global" | "direct";
 
 export interface UiState {
   active_server_id: number | null;
@@ -35,48 +37,6 @@ export interface ProtocolItem {
   enabled: boolean;
 }
 
-export interface ServerSummary {
-  server: ServerItem;
-  hostname: string;
-  uptime_seconds: number;
-  uptime_label: string;
-  load_avg: [number, number, number];
-  cpu_cores: number;
-  cpu_usage_percent: number;
-  ram_used_mb: number;
-  ram_total_mb: number;
-  ram_usage_percent: number;
-  disk_used_gb: number;
-  disk_total_gb: number;
-  disk_usage_percent: number;
-  net_rx_label: string;
-  net_tx_label: string;
-  xray_status: string;
-  xray_version: string | null;
-  active_protocols: number;
-  clients_count: number;
-}
-
-export interface ProtocolPortCheck {
-  id: string;
-  title: string;
-  transport: string;
-  port: number;
-  listening: boolean;
-}
-
-export interface PortItem {
-  protocol: string;
-  address: string;
-  port: number;
-  process: string;
-}
-
-export interface PortsData {
-  checks: ProtocolPortCheck[];
-  ports: PortItem[];
-}
-
 export interface ClientItem {
   id: number;
   server_id: number;
@@ -94,4 +54,22 @@ export interface ClientLinksData {
   server_name: string;
   client_name: string;
   links: ClientLinkItem[];
+}
+
+export interface VpnStatus {
+  connected: boolean;
+  server_id: number | null;
+  server_name: string | null;
+  protocol: string | null;
+  protocol_title: string | null;
+  routing_mode: RoutingMode;
+  local_http_port: number;
+  local_socks_port: number;
+  public_ip: string | null;
+  latency_ms: number | null;
+}
+
+export interface NetworkProbe {
+  public_ip: string | null;
+  latency_ms: number | null;
 }
