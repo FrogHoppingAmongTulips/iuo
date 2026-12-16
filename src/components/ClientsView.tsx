@@ -94,7 +94,7 @@ export function ClientsView({
   const [newClientName, setNewClientName] = useState("");
   const [creatingClient, setCreatingClient] = useState(false);
   const [deletingClientId, setDeletingClientId] = useState<number | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [pulseState, setPulseState] = useState<{ key: string; seq: number } | null>(null);
 
   const hasAnyInstalled = protocols.some((p) => p.enabled);
   const selectedClient = clients.find((c) => c.id === selectedClientId) ?? null;
@@ -135,10 +135,11 @@ export function ClientsView({
   const copyText = async (key: string, value: string) => {
     try {
       await navigator.clipboard.writeText(value);
-      setCopiedKey(key);
+      const seq = Date.now();
+      setPulseState({ key, seq });
       setTimeout(() => {
-        setCopiedKey((cur) => (cur === key ? null : cur));
-      }, 1500);
+        setPulseState((cur) => (cur && cur.seq === seq ? null : cur));
+      }, 900);
     } catch {
       onToast("error", "Failed to copy to clipboard.");
     }
@@ -297,7 +298,7 @@ export function ClientsView({
               >
                 {activeLinksData.links.map((link) => {
                   const copyId = `${selectedClient.id}-${link.protocol}`;
-                  const isCopied = copiedKey === copyId;
+                  const isPulsing = pulseState?.key === copyId;
                   return (
                     <div
                       key={link.protocol}
@@ -310,21 +311,33 @@ export function ClientsView({
                           void copyText(copyId, link.uri);
                         }
                       }}
-                      className={`flex cursor-pointer items-center justify-between gap-4 rounded-xl border px-5 py-4 transition-colors duration-200 ${
-                        isCopied
-                          ? "border-[#16a34a]/50 bg-[#15803d]/12"
+                      className={`relative flex cursor-pointer items-center justify-between gap-4 overflow-hidden rounded-xl border px-5 py-4 transition-all duration-500 active:scale-[0.992] ${
+                        isPulsing
+                          ? "border-white/45 bg-white/[0.09]"
                           : "border-white/[0.08] bg-[#111114] hover:border-white/20 hover:bg-white/[0.04]"
                       }`}
                     >
-                      <span className="truncate text-sm font-medium text-white">{link.title}</span>
+                      {isPulsing && (
+                        <motion.span
+                          key={pulseState.seq}
+                          initial={{ x: "-100%", opacity: 0.4 }}
+                          animate={{ x: "120%", opacity: 0 }}
+                          transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+                          className="pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-white/22 to-transparent"
+                        />
+                      )}
 
-                      <div className="flex shrink-0 items-center gap-3">
+                      <span className="relative z-10 truncate text-sm font-medium text-white">
+                        {link.title}
+                      </span>
+
+                      <div className="relative z-10 flex shrink-0 items-center gap-3">
                         <span
-                          className={`text-xs transition-colors duration-200 ${
-                            isCopied ? "text-[#22c55e]" : "text-zinc-500"
+                          className={`text-xs transition-opacity duration-300 ${
+                            isPulsing ? "text-white opacity-100" : "opacity-0"
                           }`}
                         >
-                          {isCopied ? t.common.copied : t.common.copy}
+                          {t.common.copied}
                         </span>
 
                         <button

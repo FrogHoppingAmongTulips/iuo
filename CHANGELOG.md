@@ -2,6 +2,13 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [1.6.3] — 2026-12-16
+### Changed
+- Set VPN idle/disconnected halo & ring back to calm dark charcoal-gray, reserving crimson red strictly for connection errors/unhealthy tunnel and muted dark green for connected/connecting, with slow smooth transitions across all 3 states.
+- Removed secondary "Tap to disconnect" subtitle inside the VPN circular button.
+- Replaced green highlight on copied client protocol rows with a subtle white sweep sheen + soft white border pulse.
+- Converted "Hide server IPs by default" in `Settings` into a 2-option segmented pill (`Off | On` / `Выкл | Вкл`) with `Off` on the left.
+
 ## [1.6.2] — 2026-12-16
 ### Changed
 - Switched VPN halo and ring strictly to muted standard dark green (connected) and crimson red (disconnected/error) with zero white glow and a slow, velvety green-to-red disconnect transition.

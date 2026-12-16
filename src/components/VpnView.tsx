@@ -201,8 +201,8 @@ export function VpnView({
         : auraMode === "connecting"
           ? "border-[#15803d] shadow-[0_0_28px_rgba(21,128,61,0.32),inset_0_0_16px_rgba(21,128,61,0.12)]"
           : buttonHovered
-            ? "border-[#dc2626]/90 shadow-[0_0_34px_rgba(185,28,28,0.38),inset_0_0_18px_rgba(185,28,28,0.14)]"
-            : "border-[#991b1b]/80 shadow-[0_0_20px_rgba(153,27,27,0.22),inset_0_0_12px_rgba(153,27,27,0.08)]";
+            ? "border-zinc-400 shadow-[0_0_32px_rgba(161,161,170,0.22),inset_0_0_16px_rgba(161,161,170,0.08)]"
+            : "border-zinc-700 shadow-[0_0_16px_rgba(113,113,122,0.12),inset_0_0_10px_rgba(113,113,122,0.04)]";
 
   return (
     <motion.div
@@ -231,15 +231,6 @@ export function VpnView({
             >
               {buttonLabel}
             </span>
-            {isConnectedToThisServer && !connecting && (
-              <span className="mt-1.5 text-[11px] text-zinc-400">
-                {isTunnelBroken
-                  ? t.vpn.tapToStop
-                  : vpnStatus.tun_active
-                    ? t.vpn.tunActiveTap
-                    : t.vpn.tapToDisconnect}
-              </span>
-            )}
           </button>
         </div>
 

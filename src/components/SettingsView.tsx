@@ -125,18 +125,29 @@ export function SettingsView({
                 <p className="text-sm font-medium text-white">{t.settings.maskIpsTitle}</p>
                 <p className="mt-1 text-xs text-zinc-500">{t.settings.maskIpsDesc}</p>
               </div>
-              <button
-                type="button"
-                disabled={savingSettings}
-                onClick={() => void updateSettings(settings.language, !settings.mask_ips)}
-                className={`shrink-0 rounded-full border px-4 py-2 text-xs font-medium transition ${
-                  settings.mask_ips
-                    ? "border-white/25 bg-white text-[#0b0b0d] hover:bg-zinc-200"
-                    : "border-white/14 bg-transparent text-zinc-300 hover:border-white/28 hover:text-white"
-                }`}
-              >
-                {settings.mask_ips ? t.common.on : t.common.off}
-              </button>
+              <div className="inline-flex shrink-0 rounded-full border border-white/[0.1] bg-[#141417] p-0.5">
+                {(
+                  [
+                    { value: false, label: t.common.off },
+                    { value: true, label: t.common.on },
+                  ] as { value: boolean; label: string }[]
+                ).map((item) => {
+                  const active = settings.mask_ips === item.value;
+                  return (
+                    <button
+                      key={String(item.value)}
+                      type="button"
+                      disabled={savingSettings}
+                      onClick={() => void updateSettings(settings.language, item.value)}
+                      className={`rounded-full px-4 py-1.5 text-xs font-medium transition ${
+                        active ? "bg-white text-[#0b0b0d]" : "text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </section>
