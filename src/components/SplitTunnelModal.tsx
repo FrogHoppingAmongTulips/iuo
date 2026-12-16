@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import type { Translations } from "../i18n/translations";
 import { desktopApi } from "../services/desktopApi";
 import type { InstalledAppItem, SplitTunnelMode, SplitTunnelState } from "../types";
 
@@ -7,6 +8,7 @@ interface SplitTunnelModalProps {
   open: boolean;
   state: SplitTunnelState;
   isConnected: boolean;
+  t: Translations;
   onStateChange: (next: SplitTunnelState) => void;
   onApplyAndReconnect: () => Promise<void>;
   onClose: () => void;
@@ -24,17 +26,43 @@ const DOMAIN_PRESETS: { label: string; value: string }[] = [
   { label: "instagram.com", value: "instagram.com" },
 ];
 
+function AppIconBadge({
+  name,
+  iconUrl,
+  size = "md",
+}: {
+  name: string;
+  iconUrl: string | null;
+  size?: "sm" | "md";
+}) {
+  const dim = size === "sm" ? "h-4 w-4 rounded" : "h-7 w-7 rounded-lg";
+  if (iconUrl) {
+    return <img src={iconUrl} alt="" className={`${dim} shrink-0 object-contain`} />;
+  }
+  const letter = (name.trim()[0] ?? "?").toUpperCase();
+  return (
+    <span
+      className={`${dim} inline-flex shrink-0 items-center justify-center border border-white/10 bg-white/[0.07] font-medium text-zinc-300 ${
+        size === "sm" ? "text-[9px]" : "text-[11px]"
+      }`}
+    >
+      {letter}
+    </span>
+  );
+}
+
 export function SplitTunnelModal({
   open,
   state,
   isConnected,
+  t,
   onStateChange,
   onApplyAndReconnect,
   onClose,
 }: SplitTunnelModalProps) {
   const [tab, setTab] = useState<ModalTab>("apps");
   const [installedApps, setInstalledApps] = useState<InstalledAppItem[]>([]);
-  const [loadingApps, setLoadingApps] = useState(false);
+  const [appsLoaded, setAppsLoaded] = useState(false);
   const [appSearch, setAppSearch] = useState("");
   const [customApp, setCustomApp] = useState("");
   const [customDomain, setCustomDomain] = useState("");
@@ -49,30 +77,38 @@ export function SplitTunnelModal({
       setError(null);
       return;
     }
+    if (appsLoaded) {
+      return;
+    }
     let cancelled = false;
-    setLoadingApps(true);
     desktopApi
       .listDesktopApps()
       .then((apps) => {
         if (!cancelled) {
           setInstalledApps(apps);
+          setAppsLoaded(true);
         }
       })
       .catch(() => {
         if (!cancelled) {
           setInstalledApps([]);
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoadingApps(false);
+          setAppsLoaded(true);
         }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, appsLoaded]);
+
+  const iconMap = useMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const app of installedApps) {
+      map.set(app.value, app.icon_data_url);
+      map.set(app.name.toLowerCase(), app.icon_data_url);
+    }
+    return map;
+  }, [installedApps]);
 
   const appRules = useMemo(() => state.rules.filter((r) => r.kind === "app"), [state.rules]);
   const domainRules = useMemo(() => state.rules.filter((r) => r.kind === "domain"), [state.rules]);
@@ -241,36 +277,35 @@ export function SplitTunnelModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
+          transition={{ duration: 0.16 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-6 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-6"
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.97, y: 8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: 8 }}
-            transition={{ duration: 0.18 }}
+            initial={{ opacity: 0, scale: 0.98 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.98 }}
+            transition={{ duration: 0.16, ease: "easeOut" }}
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[84vh] w-full max-w-[680px] flex-col overflow-hidden rounded-2xl border border-white/[0.09] bg-[#121215] shadow-2xl"
+            className="flex h-[590px] max-h-[86vh] w-full max-w-[680px] flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-[#121215] shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-4">
+            <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] px-6 py-4">
               <div>
-                <h2 className="text-sm font-medium text-white">Split Tunneling</h2>
-                <p className="mt-0.5 text-[11px] text-zinc-500">
-                  Choose which apps and domains bypass or exclusively use the VPN.
-                </p>
+                <h2 className="text-sm font-medium text-white">{t.split.title}</h2>
+                <p className="mt-0.5 text-[11px] text-zinc-500">{t.split.subtitle}</p>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-full px-3 py-1 text-xs text-zinc-400 transition hover:bg-white/[0.06] hover:text-white"
+                className="rounded-full border border-white/12 px-3.5 py-1 text-xs text-zinc-300 transition hover:border-white/25 hover:text-white"
               >
-                Close
+                {t.common.close}
               </button>
             </div>
 
-            <div className="space-y-4 border-b border-white/[0.08] px-6 py-4">
+            <div className="shrink-0 space-y-3 border-b border-white/[0.08] px-6 py-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2.5">
                   <button
                     type="button"
                     disabled={busy}
@@ -281,14 +316,14 @@ export function SplitTunnelModal({
                         : "border border-white/14 bg-white/[0.04] text-zinc-300 hover:bg-white/[0.08]"
                     }`}
                   >
-                    {state.enabled ? "Enabled" : "Disabled"}
+                    {state.enabled ? t.common.enabled : t.common.disabled}
                   </button>
 
                   <div className="inline-flex rounded-full border border-white/[0.08] bg-[#0b0b0d] p-0.5">
                     {(
                       [
-                        { id: "bypass", label: "Bypass selected" },
-                        { id: "only", label: "Only selected via VPN" },
+                        { id: "bypass", label: t.split.bypassSelected },
+                        { id: "only", label: t.split.onlySelected },
                       ] as { id: SplitTunnelMode; label: string }[]
                     ).map((item) => {
                       const active = state.mode === item.id;
@@ -321,29 +356,30 @@ export function SplitTunnelModal({
                       : "border-white/[0.08] bg-[#0b0b0d] text-zinc-400 hover:text-zinc-200"
                   }`}
                 >
-                  Per-App TUN: {state.use_tun ? "On" : "Off"}
+                  {t.split.perAppTun}: {state.use_tun ? t.common.on : t.common.off}
                 </button>
               </div>
 
-              {state.use_tun && (
-                <p className="text-[11px] text-zinc-400">
-                  TUN mode routes individual apps via local sing-box into Xray and asks for your
-                  system admin password when connecting.
-                </p>
-              )}
+              <p
+                className={`text-[11px] transition-opacity duration-200 ${
+                  state.use_tun ? "text-zinc-400 opacity-100" : "text-zinc-600 opacity-75"
+                }`}
+              >
+                {t.split.tunHint}
+              </p>
 
               {error && (
-                <div className="rounded-xl border border-red-500/30 bg-red-950/45 px-3.5 py-2.5 text-xs text-red-200">
+                <div className="rounded-xl border border-red-500/30 bg-red-950/45 px-3.5 py-2 text-xs text-red-200">
                   {error}
                 </div>
               )}
             </div>
 
-            <div className="flex items-center gap-6 border-b border-white/[0.08] px-6">
+            <div className="flex shrink-0 items-center gap-6 border-b border-white/[0.08] px-6">
               {(
                 [
-                  { id: "apps", label: `Apps (${appRules.length})` },
-                  { id: "domains", label: `Domains (${domainRules.length})` },
+                  { id: "apps", label: t.split.appsTab(appRules.length) },
+                  { id: "domains", label: t.split.domainsTab(domainRules.length) },
                 ] as { id: ModalTab; label: string }[]
               ).map((item) => {
                 const active = tab === item.id;
@@ -365,85 +401,103 @@ export function SplitTunnelModal({
               })}
             </div>
 
-            <div className="flex-1 overflow-y-auto px-6 py-4">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-6 py-4">
               {tab === "apps" ? (
-                <div className="space-y-4">
-                  {appRules.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {appRules.map((rule) => (
-                        <span
-                          key={rule.id}
-                          className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.07] px-3 py-1 text-xs text-white"
-                        >
-                          <span>{rule.display_name}</span>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleDeleteRule(rule.id)}
-                            className="text-zinc-400 transition hover:text-white"
+                <div className="flex min-h-0 flex-1 flex-col gap-3">
+                  <div className="flex min-h-[30px] shrink-0 items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    {appRules.length === 0 ? (
+                      <span className="text-[11px] text-zinc-600">
+                        {t.split.filterAppsPlaceholder}
+                      </span>
+                    ) : (
+                      appRules.map((rule) => {
+                        const icon =
+                          iconMap.get(rule.value) ??
+                          iconMap.get(rule.display_name.toLowerCase()) ??
+                          null;
+                        return (
+                          <span
+                            key={rule.id}
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.07] py-1 pr-2.5 pl-2 text-xs text-white"
                           >
-                            ×
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={appSearch}
-                      onChange={(e) => setAppSearch(e.target.value)}
-                      placeholder="Filter installed apps (e.g. Discord, Chrome, Telegram)..."
-                      className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#0b0b0d] px-3.5 py-2 text-xs text-white placeholder-zinc-600 outline-none transition focus:border-white/40"
-                    />
+                            <AppIconBadge name={rule.display_name} iconUrl={icon} size="sm" />
+                            <span>{rule.display_name}</span>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleDeleteRule(rule.id)}
+                              className="ml-0.5 text-zinc-400 transition hover:text-white"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        );
+                      })
+                    )}
                   </div>
 
-                  {loadingApps ? (
-                    <p className="py-6 text-center text-xs text-zinc-500">Scanning apps...</p>
-                  ) : filteredApps.length === 0 ? (
-                    <p className="py-6 text-center text-xs text-zinc-500">
-                      No matching apps found.
-                    </p>
-                  ) : (
-                    <div className="max-h-[220px] divide-y divide-white/[0.06] overflow-y-auto rounded-xl border border-white/[0.07] bg-[#0b0b0d]">
-                      {filteredApps.map((app) => {
-                        const selected = appRules.some((r) => r.value === app.value);
-                        return (
-                          <button
-                            key={app.value}
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleToggleApp(app)}
-                            className="flex w-full items-center justify-between gap-4 px-4 py-2.5 text-left transition hover:bg-white/[0.04]"
-                          >
-                            <div className="min-w-0">
-                              <p className="truncate text-xs font-medium text-white">{app.name}</p>
-                              <p className="mono-nums truncate text-[10px] text-zinc-500">
-                                {app.value}
-                              </p>
-                            </div>
-                            <span
-                              className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-medium ${
-                                selected
-                                  ? "bg-white text-[#0b0b0d]"
-                                  : "border border-white/12 text-zinc-400"
-                              }`}
-                            >
-                              {selected ? "Added" : "Add"}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                  <input
+                    type="text"
+                    value={appSearch}
+                    onChange={(e) => setAppSearch(e.target.value)}
+                    placeholder={t.split.filterAppsPlaceholder}
+                    className="w-full shrink-0 rounded-xl border border-white/10 bg-[#0b0b0d] px-3.5 py-2 text-xs text-white placeholder-zinc-600 outline-none transition focus:border-white/40"
+                  />
 
-                  <form onSubmit={handleAddCustomApp} className="flex items-center gap-2 pt-1">
+                  <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-white/[0.07] bg-[#0b0b0d]">
+                    {!appsLoaded ? (
+                      <p className="py-10 text-center text-xs text-zinc-500">
+                        {t.split.scanningApps}
+                      </p>
+                    ) : filteredApps.length === 0 ? (
+                      <p className="py-10 text-center text-xs text-zinc-500">
+                        {t.split.noAppsFound}
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-white/[0.06]">
+                        {filteredApps.map((app) => {
+                          const selected = appRules.some((r) => r.value === app.value);
+                          return (
+                            <button
+                              key={app.value}
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleToggleApp(app)}
+                              className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-white/[0.04]"
+                            >
+                              <div className="flex min-w-0 items-center gap-3">
+                                <AppIconBadge name={app.name} iconUrl={app.icon_data_url} />
+                                <div className="min-w-0">
+                                  <p className="truncate text-xs font-medium text-white">
+                                    {app.name}
+                                  </p>
+                                  <p className="mono-nums truncate text-[10px] text-zinc-500">
+                                    {app.value}
+                                  </p>
+                                </div>
+                              </div>
+                              <span
+                                className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                                  selected
+                                    ? "bg-white text-[#0b0b0d]"
+                                    : "border border-white/12 text-zinc-400"
+                                }`}
+                              >
+                                {selected ? t.common.added : t.common.add}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <form onSubmit={handleAddCustomApp} className="flex shrink-0 items-center gap-2">
                     <input
                       type="text"
                       value={customApp}
                       onChange={(e) => setCustomApp(e.target.value)}
-                      placeholder="Custom process or path (e.g. discord.exe or /Applications/App.app)"
+                      placeholder={t.split.customAppPlaceholder}
                       className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#0b0b0d] px-3.5 py-2 text-xs text-white placeholder-zinc-600 outline-none transition focus:border-white/40"
                     />
                     <button
@@ -451,13 +505,13 @@ export function SplitTunnelModal({
                       disabled={busy || !customApp.trim()}
                       className="shrink-0 rounded-full bg-white px-4 py-2 text-xs font-medium text-[#0b0b0d] transition hover:bg-zinc-200 disabled:opacity-40"
                     >
-                      Add
+                      {t.common.add}
                     </button>
                   </form>
                 </div>
               ) : (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap gap-2">
+                <div className="flex min-h-0 flex-1 flex-col gap-3">
+                  <div className="flex shrink-0 flex-wrap gap-2">
                     {DOMAIN_PRESETS.map((preset) => {
                       const active = domainRules.some((r) => r.value === preset.value);
                       return (
@@ -466,7 +520,7 @@ export function SplitTunnelModal({
                           type="button"
                           disabled={busy}
                           onClick={() => void handleToggleDomain(preset.value, preset.label)}
-                          className={`rounded-full px-3.5 py-1.5 text-xs transition ${
+                          className={`rounded-full px-3.5 py-1.5 text-xs transition-colors ${
                             active
                               ? "bg-white font-medium text-[#0b0b0d]"
                               : "border border-white/12 bg-[#0b0b0d] text-zinc-300 hover:border-white/25 hover:text-white"
@@ -478,12 +532,12 @@ export function SplitTunnelModal({
                     })}
                   </div>
 
-                  <form onSubmit={handleAddCustomDomain} className="flex items-center gap-2">
+                  <form onSubmit={handleAddCustomDomain} className="flex shrink-0 items-center gap-2">
                     <input
                       type="text"
                       value={customDomain}
                       onChange={(e) => setCustomDomain(e.target.value)}
-                      placeholder="Add domain or TLD (e.g. ru, ozon.ru, openai.com)"
+                      placeholder={t.split.customDomainPlaceholder}
                       className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#0b0b0d] px-3.5 py-2 text-xs text-white placeholder-zinc-600 outline-none transition focus:border-white/40"
                     />
                     <button
@@ -491,55 +545,57 @@ export function SplitTunnelModal({
                       disabled={busy || !customDomain.trim()}
                       className="shrink-0 rounded-full bg-white px-4 py-2 text-xs font-medium text-[#0b0b0d] transition hover:bg-zinc-200 disabled:opacity-40"
                     >
-                      Add
+                      {t.common.add}
                     </button>
                   </form>
 
-                  {domainRules.length === 0 ? (
-                    <p className="py-6 text-center text-xs text-zinc-500">
-                      No domain rules added yet.
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.07] bg-[#0b0b0d]">
-                      {domainRules.map((rule) => (
-                        <div
-                          key={rule.id}
-                          className="flex items-center justify-between px-4 py-2.5"
-                        >
-                          <span className="mono-nums text-xs text-zinc-200">
-                            {rule.display_name}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void handleDeleteRule(rule.id)}
-                            className="text-xs text-zinc-500 transition hover:text-[#ff7b82]"
+                  <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-white/[0.07] bg-[#0b0b0d]">
+                    {domainRules.length === 0 ? (
+                      <p className="py-10 text-center text-xs text-zinc-500">
+                        {t.split.noDomainRules}
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-white/[0.06]">
+                        {domainRules.map((rule) => (
+                          <div
+                            key={rule.id}
+                            className="flex items-center justify-between px-4 py-2.5"
                           >
-                            Remove
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                            <span className="mono-nums text-xs text-zinc-200">
+                              {rule.display_name}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleDeleteRule(rule.id)}
+                              className="rounded-full border border-red-500/30 px-3 py-1 text-[11px] text-[#ff7b82] transition hover:border-red-400/60 hover:bg-red-500/10"
+                            >
+                              {t.common.remove}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
 
-            {dirtyWhileConnected && (
-              <div className="flex items-center justify-between gap-4 border-t border-white/[0.08] bg-[#16161a] px-6 py-3.5">
-                <span className="text-xs text-zinc-300">
-                  Reconnect VPN to apply updated split tunneling rules.
-                </span>
+            <div className="flex h-[54px] shrink-0 items-center justify-between gap-4 border-t border-white/[0.08] bg-[#151519] px-6">
+              <span className="text-xs text-zinc-400">
+                {dirtyWhileConnected ? t.split.reconnectNotice : ""}
+              </span>
+              {dirtyWhileConnected && (
                 <button
                   type="button"
                   disabled={reconnecting}
                   onClick={() => void handleApply()}
                   className="shrink-0 rounded-full bg-white px-4 py-1.5 text-xs font-medium text-[#0b0b0d] transition hover:bg-zinc-200 disabled:opacity-50"
                 >
-                  {reconnecting ? "Applying..." : "Apply & Reconnect"}
+                  {reconnecting ? t.split.applying : t.split.applyReconnect}
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </motion.div>
         </motion.div>
       )}

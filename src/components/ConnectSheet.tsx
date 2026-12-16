@@ -1,17 +1,19 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useState } from "react";
+import type { Translations } from "../i18n/translations";
 import { desktopApi } from "../services/desktopApi";
 import type { ServerItem } from "../types";
 
 interface ConnectSheetProps {
   mode: "hero" | "modal";
+  t: Translations;
   onClose?: () => void;
   onConnected: (server: ServerItem) => void;
 }
 
-type ConnectPhase = "idle" | "connecting" | "entering";
+type ConnectPhase = "idle" | "connecting";
 
-export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) {
+export function ConnectSheet({ mode, t, onClose, onConnected }: ConnectSheetProps) {
   const [name, setName] = useState("");
   const [host, setHost] = useState("");
   const [port, setPort] = useState("22");
@@ -20,15 +22,6 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
   const [showPassword, setShowPassword] = useState(false);
   const [phase, setPhase] = useState<ConnectPhase>("idle");
   const [error, setError] = useState<string | null>(null);
-  const timerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-      }
-    };
-  }, []);
 
   const isBusy = phase !== "idle";
 
@@ -38,11 +31,11 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
 
     const parsedPort = Number.parseInt(port.trim(), 10);
     if (!name.trim() || !host.trim() || !username.trim() || !password) {
-      setError("Fill in name, IP, username, and password.");
+      setError(t.connect.fillFields);
       return;
     }
     if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
-      setError("Port must be between 1 and 65535.");
+      setError(t.connect.invalidPort);
       return;
     }
 
@@ -56,10 +49,7 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
         password,
       });
       setPassword("");
-      setPhase("entering");
-      timerRef.current = window.setTimeout(() => {
-        onConnected(server);
-      }, 280);
+      onConnected(server);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to connect to server.");
       setPhase("idle");
@@ -69,7 +59,7 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
   const fields = (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
-        <label className="mb-1.5 block text-xs font-medium text-zinc-400">Name</label>
+        <label className="mb-1.5 block text-xs font-medium text-zinc-400">{t.connect.name}</label>
         <input
           type="text"
           value={name}
@@ -82,7 +72,7 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
 
       <div className="grid grid-cols-12 gap-3">
         <div className="col-span-8">
-          <label className="mb-1.5 block text-xs font-medium text-zinc-400">IP</label>
+          <label className="mb-1.5 block text-xs font-medium text-zinc-400">{t.connect.ip}</label>
           <input
             type="text"
             value={host}
@@ -95,7 +85,7 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
           />
         </div>
         <div className="col-span-4">
-          <label className="mb-1.5 block text-xs font-medium text-zinc-400">Port</label>
+          <label className="mb-1.5 block text-xs font-medium text-zinc-400">{t.connect.port}</label>
           <input
             type="text"
             inputMode="numeric"
@@ -110,7 +100,9 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-zinc-400">Username</label>
+          <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+            {t.connect.username}
+          </label>
           <input
             type="text"
             value={username}
@@ -122,7 +114,9 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
           />
         </div>
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-zinc-400">Password</label>
+          <label className="mb-1.5 block text-xs font-medium text-zinc-400">
+            {t.connect.password}
+          </label>
           <div className="relative">
             <input
               type={showPassword ? "text" : "password"}
@@ -138,7 +132,7 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
               onClick={() => setShowPassword((prev) => !prev)}
               className="absolute top-1/2 right-3 -translate-y-1/2 text-[11px] text-zinc-400 transition hover:text-white"
             >
-              {showPassword ? "hide" : "show"}
+              {showPassword ? t.connect.hide : t.connect.show}
             </button>
           </div>
         </div>
@@ -162,11 +156,7 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
         disabled={isBusy}
         className="mt-2 w-full rounded-full bg-white py-3.5 text-sm font-medium text-[#0b0b0d] transition hover:bg-zinc-200 active:scale-[0.99] disabled:opacity-65"
       >
-        {phase === "connecting"
-          ? "Connecting..."
-          : phase === "entering"
-            ? "Connected"
-            : "Connect"}
+        {isBusy ? t.connect.connecting : t.connect.connect}
       </button>
     </form>
   );
@@ -177,9 +167,9 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
         <div data-tauri-drag-region className="fixed top-0 right-0 left-0 z-20 h-11" />
 
         <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={phase === "entering" ? { opacity: 0, y: -10 } : { opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.2 }}
           className="relative z-10 w-full max-w-[400px] px-6"
         >
           <h1 className="mb-10 text-center text-3xl font-semibold tracking-[0.18em] text-white lowercase">
@@ -196,7 +186,8 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6 backdrop-blur-xl"
+      transition={{ duration: 0.16 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-6"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isBusy && onClose) {
           onClose();
@@ -204,22 +195,22 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
       }}
     >
       <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: 10 }}
-        transition={{ duration: 0.22 }}
+        initial={{ opacity: 0, scale: 0.98 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.98 }}
+        transition={{ duration: 0.16, ease: "easeOut" }}
         className="w-full max-w-[430px] rounded-2xl border border-white/10 bg-[#121215] p-7 shadow-2xl"
       >
         <div className="mb-6 flex items-center justify-between">
-          <h2 className="text-base font-medium text-white">Add Server</h2>
+          <h2 className="text-base font-medium text-white">{t.connect.title}</h2>
           {onClose && (
             <button
               type="button"
               onClick={onClose}
               disabled={isBusy}
-              className="text-xs text-zinc-400 transition hover:text-white disabled:opacity-40"
+              className="rounded-full border border-white/12 px-3 py-1 text-xs text-zinc-400 transition hover:border-white/25 hover:text-white disabled:opacity-40"
             >
-              Close
+              {t.common.close}
             </button>
           )}
         </div>

@@ -1,18 +1,50 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ClientsView } from "./components/ClientsView";
 import { ConnectSheet } from "./components/ConnectSheet";
+import { ProtocolsView } from "./components/ProtocolsView";
 import { QrModal } from "./components/QrModal";
-import { ServerWorkspace } from "./components/ServerWorkspace";
+import { SettingsView } from "./components/SettingsView";
 import { SplitTunnelModal } from "./components/SplitTunnelModal";
 import { VpnView } from "./components/VpnView";
+import { getTranslations } from "./i18n/translations";
 import { desktopApi } from "./services/desktopApi";
 import type {
+  AppSettings,
+  ClientItem,
   ClientLinkItem,
+  ClientLinksData,
+  ClientStatItem,
+  ProtocolItem,
   ScreenTab,
   ServerItem,
   SplitTunnelState,
   VpnStatus,
 } from "./types";
+
+interface ServerCacheEntry {
+  loaded: boolean;
+  protocols: ProtocolItem[];
+  clients: ClientItem[];
+  statsByClient: Record<number, ClientStatItem>;
+  linksCache: Record<number, ClientLinksData>;
+  selectedClientId: number | null;
+}
+
+interface ToastMessage {
+  id: number;
+  kind: "info" | "error";
+  text: string;
+}
+
+const EMPTY_CACHE_ENTRY: ServerCacheEntry = {
+  loaded: false,
+  protocols: [],
+  clients: [],
+  statsByClient: {},
+  linksCache: {},
+  selectedClientId: null,
+};
 
 const DEFAULT_VPN_STATUS: VpnStatus = {
   connected: false,
@@ -36,10 +68,18 @@ const DEFAULT_SPLIT_TUNNEL: SplitTunnelState = {
   rules: [],
 };
 
+const DEFAULT_SETTINGS: AppSettings = {
+  language: "en",
+  mask_ips: true,
+};
+
 const MASKED_IP = "•••.•••.•••.•••";
 
 function normalizeTab(raw: string): ScreenTab {
-  return raw === "servers" ? "servers" : "vpn";
+  if (raw === "clients" || raw === "servers" || raw === "settings") {
+    return raw;
+  }
+  return "vpn";
 }
 
 export function App() {
@@ -50,10 +90,36 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ScreenTab>("vpn");
   const [vpnStatus, setVpnStatus] = useState<VpnStatus>(DEFAULT_VPN_STATUS);
   const [splitTunnel, setSplitTunnel] = useState<SplitTunnelState>(DEFAULT_SPLIT_TUNNEL);
-  const [revealedServerIps, setRevealedServerIps] = useState<Record<number, boolean>>({});
+  const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [ipOverrides, setIpOverrides] = useState<Record<number, boolean>>({});
+  const [serverCache, setServerCache] = useState<Record<number, ServerCacheEntry>>({});
+  const [refreshingStatsServerId, setRefreshingStatsServerId] = useState<number | null>(null);
+  const [loadingLinksId, setLoadingLinksId] = useState<number | null>(null);
   const [showConnectModal, setShowConnectModal] = useState(false);
   const [showSplitModal, setShowSplitModal] = useState(false);
   const [activeQr, setActiveQr] = useState<ClientLinkItem | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const t = useMemo(() => getTranslations(appSettings.language), [appSettings.language]);
+
+  const showToast = useCallback((kind: "info" | "error", text: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ id: Date.now(), kind, text });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+    }, 3200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const refreshVpnStatus = useCallback(async () => {
     try {
@@ -64,15 +130,109 @@ export function App() {
     }
   }, []);
 
+  const fetchLinksForClient = useCallback(async (serverId: number, clientId: number) => {
+    setLoadingLinksId(clientId);
+    try {
+      const data = await desktopApi.getClientLinks(serverId, clientId);
+      setServerCache((prev) => {
+        const entry = prev[serverId] ?? EMPTY_CACHE_ENTRY;
+        return {
+          ...prev,
+          [serverId]: {
+            ...entry,
+            linksCache: { ...entry.linksCache, [clientId]: data },
+          },
+        };
+      });
+    } catch {
+      setLoadingLinksId(null);
+    } finally {
+      setLoadingLinksId((cur) => (cur === clientId ? null : cur));
+    }
+  }, []);
+
+  const refreshStatsForServer = useCallback(async (serverId: number) => {
+    setRefreshingStatsServerId(serverId);
+    try {
+      const list = await desktopApi.getServerClientStats(serverId);
+      const nextMap: Record<number, ClientStatItem> = {};
+      for (const item of list) {
+        nextMap[item.client_id] = item;
+      }
+      setServerCache((prev) => {
+        const entry = prev[serverId] ?? EMPTY_CACHE_ENTRY;
+        return {
+          ...prev,
+          [serverId]: {
+            ...entry,
+            statsByClient: nextMap,
+          },
+        };
+      });
+    } catch {
+      return;
+    } finally {
+      setRefreshingStatsServerId((cur) => (cur === serverId ? null : cur));
+    }
+  }, []);
+
+  const hydrateServer = useCallback(
+    async (serverId: number) => {
+      try {
+        const [protoList, clientList] = await Promise.all([
+          desktopApi.listProtocols(serverId),
+          desktopApi.listClients(serverId),
+        ]);
+        let nextSelectedId: number | null = null;
+        let needsLinks = false;
+
+        setServerCache((prev) => {
+          const existing = prev[serverId] ?? EMPTY_CACHE_ENTRY;
+          const preserved =
+            existing.selectedClientId !== null &&
+            clientList.some((c) => c.id === existing.selectedClientId)
+              ? existing.selectedClientId
+              : (clientList[0]?.id ?? null);
+          nextSelectedId = preserved;
+          needsLinks =
+            preserved !== null &&
+            protoList.some((p) => p.enabled) &&
+            !existing.linksCache[preserved];
+          return {
+            ...prev,
+            [serverId]: {
+              ...existing,
+              loaded: true,
+              protocols: protoList,
+              clients: clientList,
+              selectedClientId: preserved,
+            },
+          };
+        });
+
+        if (needsLinks && nextSelectedId !== null) {
+          void fetchLinksForClient(serverId, nextSelectedId);
+        }
+        if (clientList.length > 0 && protoList.some((p) => p.enabled)) {
+          void refreshStatsForServer(serverId);
+        }
+      } catch (err) {
+        showToast("error", err instanceof Error ? err.message : "Failed to load server data.");
+      }
+    },
+    [fetchLinksForClient, refreshStatsForServer, showToast],
+  );
+
   useEffect(() => {
     let cancelled = false;
 
     const load = async () => {
       try {
-        const [data, status, split] = await Promise.all([
+        const [data, status, split, settings] = await Promise.all([
           desktopApi.bootstrap(),
           desktopApi.getVpnStatus().catch(() => DEFAULT_VPN_STATUS),
           desktopApi.getSplitTunnel().catch(() => DEFAULT_SPLIT_TUNNEL),
+          desktopApi.getAppSettings().catch(() => DEFAULT_SETTINGS),
         ]);
         if (cancelled) {
           return;
@@ -80,9 +240,11 @@ export function App() {
         setServers(data.servers);
         setVpnStatus(status);
         setSplitTunnel(split);
+        setAppSettings(settings);
         const restoredId = data.ui_state.active_server_id;
         const matched = data.servers.find((s) => s.id === restoredId);
-        setActiveServerId(matched ? matched.id : (data.servers[0]?.id ?? null));
+        const resolvedId = matched ? matched.id : (data.servers[0]?.id ?? null);
+        setActiveServerId(resolvedId);
         setActiveTab(normalizeTab(data.ui_state.active_screen));
       } catch (err) {
         if (!cancelled) {
@@ -101,10 +263,19 @@ export function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (activeServerId !== null) {
+      void hydrateServer(activeServerId);
+    }
+  }, [activeServerId, hydrateServer]);
+
   const activeServer = useMemo(
     () => servers.find((s) => s.id === activeServerId) ?? null,
     [servers, activeServerId],
   );
+
+  const activeCache =
+    activeServer !== null ? (serverCache[activeServer.id] ?? EMPTY_CACHE_ENTRY) : EMPTY_CACHE_ENTRY;
 
   const selectServer = (serverId: number) => {
     setActiveServerId(serverId);
@@ -112,15 +283,25 @@ export function App() {
   };
 
   const toggleRevealServerIp = (serverId: number) => {
-    setRevealedServerIps((prev) => ({
-      ...prev,
-      [serverId]: !prev[serverId],
-    }));
+    setIpOverrides((prev) => {
+      const currentlyHidden = prev[serverId] ?? appSettings.mask_ips;
+      return { ...prev, [serverId]: !currentlyHidden };
+    });
+  };
+
+  const handleSettingsChange = (next: AppSettings) => {
+    if (next.mask_ips !== appSettings.mask_ips) {
+      setIpOverrides({});
+    }
+    setAppSettings(next);
   };
 
   const selectTab = (tab: ScreenTab) => {
     setActiveTab(tab);
     void desktopApi.saveUiState(activeServerId, tab).catch(() => {});
+    if (tab === "clients" && activeServer !== null && activeCache.protocols.some((p) => p.enabled)) {
+      void refreshStatsForServer(activeServer.id);
+    }
   };
 
   const handleServerConnected = (server: ServerItem) => {
@@ -132,6 +313,11 @@ export function App() {
   };
 
   const handleServerRemoved = (removedId: number) => {
+    setServerCache((prev) => {
+      const next = { ...prev };
+      delete next[removedId];
+      return next;
+    });
     setServers((prev) => {
       const remaining = prev.filter((s) => s.id !== removedId);
       const nextId = remaining[0]?.id ?? null;
@@ -140,6 +326,195 @@ export function App() {
       return remaining;
     });
     void refreshVpnStatus();
+  };
+
+  const handleSelectClient = (clientId: number) => {
+    if (!activeServer) {
+      return;
+    }
+    const serverId = activeServer.id;
+    const entry = serverCache[serverId];
+    const hasProtocols = entry ? entry.protocols.some((p) => p.enabled) : false;
+    const hasCachedLinks = Boolean(entry?.linksCache[clientId]);
+
+    if (hasProtocols && !hasCachedLinks) {
+      setLoadingLinksId(clientId);
+      void desktopApi
+        .getClientLinks(serverId, clientId)
+        .then((links) => {
+          setServerCache((prev) => {
+            const cur = prev[serverId] ?? EMPTY_CACHE_ENTRY;
+            return {
+              ...prev,
+              [serverId]: {
+                ...cur,
+                selectedClientId: clientId,
+                linksCache: { ...cur.linksCache, [clientId]: links },
+              },
+            };
+          });
+        })
+        .catch(() => {
+          setServerCache((prev) => {
+            const cur = prev[serverId] ?? EMPTY_CACHE_ENTRY;
+            return {
+              ...prev,
+              [serverId]: { ...cur, selectedClientId: clientId },
+            };
+          });
+        })
+        .finally(() => {
+          setLoadingLinksId((cur) => (cur === clientId ? null : cur));
+        });
+      return;
+    }
+
+    setServerCache((prev) => {
+      const cur = prev[serverId] ?? EMPTY_CACHE_ENTRY;
+      return {
+        ...prev,
+        [serverId]: {
+          ...cur,
+          selectedClientId: clientId,
+        },
+      };
+    });
+  };
+
+  const handleCreateClient = async (name: string) => {
+    if (!activeServer) {
+      return;
+    }
+    const serverId = activeServer.id;
+    const created = await desktopApi.createClient(serverId, name);
+    const hasProtocols = (serverCache[serverId]?.protocols ?? []).some((p) => p.enabled);
+    const newLinks = hasProtocols
+      ? await desktopApi.getClientLinks(serverId, created.id).catch(() => null)
+      : null;
+
+    setServerCache((prev) => {
+      const entry = prev[serverId] ?? EMPTY_CACHE_ENTRY;
+      const nextLinks = newLinks
+        ? { ...entry.linksCache, [created.id]: newLinks }
+        : entry.linksCache;
+      return {
+        ...prev,
+        [serverId]: {
+          ...entry,
+          clients: [...entry.clients, created],
+          linksCache: nextLinks,
+          selectedClientId: created.id,
+        },
+      };
+    });
+
+    if (hasProtocols) {
+      void refreshStatsForServer(serverId);
+    }
+  };
+
+  const handleDeleteClient = async (clientId: number) => {
+    if (!activeServer) {
+      return;
+    }
+    const serverId = activeServer.id;
+    await desktopApi.deleteClient(serverId, clientId);
+
+    const currentEntry = serverCache[serverId] ?? EMPTY_CACHE_ENTRY;
+    const remainingPreview = currentEntry.clients.filter((c) => c.id !== clientId);
+    const nextCandidateId =
+      currentEntry.selectedClientId === clientId
+        ? (remainingPreview[0]?.id ?? null)
+        : currentEntry.selectedClientId;
+    const preloadedNextLinks =
+      nextCandidateId !== null &&
+      currentEntry.protocols.some((p) => p.enabled) &&
+      !currentEntry.linksCache[nextCandidateId]
+        ? await desktopApi.getClientLinks(serverId, nextCandidateId).catch(() => null)
+        : null;
+
+    setServerCache((prev) => {
+      const entry = prev[serverId] ?? EMPTY_CACHE_ENTRY;
+      const remaining = entry.clients.filter((c) => c.id !== clientId);
+      const nextId =
+        entry.selectedClientId === clientId ? (remaining[0]?.id ?? null) : entry.selectedClientId;
+      const nextLinks = { ...entry.linksCache };
+      delete nextLinks[clientId];
+      if (preloadedNextLinks && nextCandidateId !== null) {
+        nextLinks[nextCandidateId] = preloadedNextLinks;
+      }
+      return {
+        ...prev,
+        [serverId]: {
+          ...entry,
+          clients: remaining,
+          linksCache: nextLinks,
+          selectedClientId: nextId,
+        },
+      };
+    });
+  };
+
+  const handleInstallProtocol = async (proto: ProtocolItem) => {
+    if (!activeServer) {
+      return;
+    }
+    const serverId = activeServer.id;
+    try {
+      const updated = await desktopApi.installProtocol(serverId, proto.id);
+      const selectedId = serverCache[serverId]?.selectedClientId ?? null;
+      setServerCache((prev) => {
+        const entry = prev[serverId] ?? EMPTY_CACHE_ENTRY;
+        return {
+          ...prev,
+          [serverId]: {
+            ...entry,
+            protocols: updated,
+            linksCache: {},
+          },
+        };
+      });
+      const installedItem = updated.find((item) => item.id === proto.id);
+      showToast(
+        "info",
+        installedItem
+          ? `${proto.title} (${installedItem.transport} :${installedItem.port})`
+          : proto.title,
+      );
+      if (selectedId !== null) {
+        void fetchLinksForClient(serverId, selectedId);
+      }
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "Failed to install protocol.");
+    }
+  };
+
+  const handleRemoveProtocol = async (proto: ProtocolItem) => {
+    if (!activeServer) {
+      return;
+    }
+    const serverId = activeServer.id;
+    try {
+      const updated = await desktopApi.removeProtocol(serverId, proto.id);
+      const selectedId = serverCache[serverId]?.selectedClientId ?? null;
+      setServerCache((prev) => {
+        const entry = prev[serverId] ?? EMPTY_CACHE_ENTRY;
+        return {
+          ...prev,
+          [serverId]: {
+            ...entry,
+            protocols: updated,
+            linksCache: {},
+          },
+        };
+      });
+      await refreshVpnStatus();
+      if (selectedId !== null && updated.some((p) => p.enabled)) {
+        void fetchLinksForClient(serverId, selectedId);
+      }
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "Failed to remove protocol.");
+    }
   };
 
   const handleReconnectWithSplitRules = async () => {
@@ -166,7 +541,7 @@ export function App() {
     return (
       <main className="flex h-screen w-screen items-center justify-center bg-[#0b0b0d] px-6 text-white">
         <div className="max-w-sm text-center">
-          <h1 className="text-lg font-medium">Startup error</h1>
+          <h1 className="text-lg font-medium">{t.common.startupError}</h1>
           <p className="mt-2 text-xs text-zinc-400">{bootError}</p>
         </div>
       </main>
@@ -174,8 +549,10 @@ export function App() {
   }
 
   const tabs: { id: ScreenTab; label: string }[] = [
-    { id: "vpn", label: "VPN" },
-    { id: "servers", label: "Servers" },
+    { id: "vpn", label: t.tabs.vpn },
+    { id: "clients", label: t.tabs.clients },
+    { id: "servers", label: t.tabs.servers },
+    { id: "settings", label: t.tabs.settings },
   ];
 
   return (
@@ -186,9 +563,9 @@ export function App() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.25 }}
+          transition={{ duration: 0.2 }}
         >
-          <ConnectSheet mode="hero" onConnected={handleServerConnected} />
+          <ConnectSheet mode="hero" t={t} onConnected={handleServerConnected} />
         </motion.div>
       ) : (
         <motion.div
@@ -196,7 +573,7 @@ export function App() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.25 }}
+          transition={{ duration: 0.2 }}
           className="flex h-screen w-screen overflow-hidden bg-[#0b0b0d] text-white"
         >
           <aside className="flex w-[236px] shrink-0 flex-col border-r border-white/[0.07] bg-[#0e0e11]">
@@ -209,7 +586,7 @@ export function App() {
               {vpnStatus.connected && (
                 <span
                   className={`h-2 w-2 rounded-full ${
-                    vpnStatus.tunnel_healthy ? "bg-[#3b82ff]" : "bg-[#dc143c]"
+                    vpnStatus.tunnel_healthy ? "bg-white" : "bg-[#dc143c]"
                   }`}
                 />
               )}
@@ -219,7 +596,7 @@ export function App() {
               {servers.map((srv) => {
                 const isActive = srv.id === activeServer.id;
                 const isVpnNode = vpnStatus.connected && vpnStatus.server_id === srv.id;
-                const isIpRevealed = Boolean(revealedServerIps[srv.id]);
+                const isHidden = ipOverrides[srv.id] ?? appSettings.mask_ips;
                 return (
                   <div
                     key={srv.id}
@@ -232,7 +609,7 @@ export function App() {
                         selectServer(srv.id);
                       }
                     }}
-                    className={`w-full cursor-pointer rounded-xl border px-3.5 py-2.5 text-left transition ${
+                    className={`w-full cursor-pointer rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
                       isActive
                         ? "border-white/12 bg-[#1a1a1f] text-white"
                         : "border-transparent bg-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
@@ -243,7 +620,7 @@ export function App() {
                       {isVpnNode && (
                         <span
                           className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                            vpnStatus.tunnel_healthy ? "bg-[#4f8dff]" : "bg-[#ff3b4e]"
+                            vpnStatus.tunnel_healthy ? "bg-white" : "bg-[#ff3b4e]"
                           }`}
                         />
                       )}
@@ -254,10 +631,10 @@ export function App() {
                         e.stopPropagation();
                         toggleRevealServerIp(srv.id);
                       }}
-                      title={isIpRevealed ? "Click to hide IP" : "Click to reveal IP"}
+                      title={isHidden ? t.common.clickToRevealIp : t.common.clickToHideIp}
                       className="mono-nums mt-0.5 block max-w-full truncate text-left text-[11px] text-zinc-500 transition hover:text-zinc-300"
                     >
-                      {isIpRevealed ? srv.host : MASKED_IP}
+                      {isHidden ? MASKED_IP : srv.host}
                     </button>
                   </div>
                 );
@@ -270,7 +647,7 @@ export function App() {
                 onClick={() => setShowConnectModal(true)}
                 className="w-full rounded-full border border-white/14 bg-white/[0.04] py-2.5 text-xs font-medium text-white transition hover:bg-white/[0.1] active:scale-[0.99]"
               >
-                Add server
+                {t.common.addServer}
               </button>
             </div>
           </aside>
@@ -278,11 +655,11 @@ export function App() {
           <div className="flex min-w-0 flex-1 flex-col bg-[#0b0b0d]">
             <header
               data-tauri-drag-region
-              className="relative z-20 flex h-14 shrink-0 items-center justify-between border-b border-white/[0.07] bg-[#0b0b0d]/85 px-8 backdrop-blur-md"
+              className="relative z-20 flex h-14 shrink-0 items-center justify-between border-b border-white/[0.07] bg-[#0b0b0d] px-8"
             >
               <h1 className="truncate text-sm font-medium text-white">{activeServer.name}</h1>
 
-              <div className="inline-grid shrink-0 grid-cols-2 rounded-full border border-white/[0.08] bg-[#141417] p-1">
+              <div className="inline-grid shrink-0 grid-cols-4 rounded-full border border-white/[0.08] bg-[#141417] p-1">
                 {tabs.map((tab) => {
                   const isActive = activeTab === tab.id;
                   return (
@@ -290,14 +667,14 @@ export function App() {
                       key={tab.id}
                       type="button"
                       onClick={() => selectTab(tab.id)}
-                      className={`relative rounded-full px-5 py-1.5 text-xs font-medium transition ${
+                      className={`relative rounded-full px-4 py-1.5 text-xs font-medium transition-colors ${
                         isActive ? "text-[#0b0b0d]" : "text-zinc-400 hover:text-white"
                       }`}
                     >
                       {isActive && (
                         <motion.span
                           layoutId="top-nav-pill"
-                          transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                          transition={{ type: "spring", stiffness: 420, damping: 34 }}
                           className="absolute inset-0 rounded-full bg-white"
                         />
                       )}
@@ -310,24 +687,85 @@ export function App() {
 
             <main className="relative flex-1 overflow-hidden">
               <AnimatePresence mode="wait">
-                {activeTab === "vpn" ? (
+                {activeTab === "vpn" && (
                   <VpnView
                     key={`vpn-${activeServer.id}`}
                     server={activeServer}
+                    protocols={activeCache.protocols}
+                    protocolsLoaded={activeCache.loaded}
                     vpnStatus={vpnStatus}
                     splitTunnel={splitTunnel}
+                    t={t}
                     onVpnStatusChange={setVpnStatus}
                     onOpenServersTab={() => selectTab("servers")}
                     onOpenSplitModal={() => setShowSplitModal(true)}
                   />
-                ) : (
-                  <ServerWorkspace
-                    key={`srv-${activeServer.id}`}
+                )}
+
+                {activeTab === "clients" && (
+                  <ClientsView
+                    key={`clients-${activeServer.id}`}
                     server={activeServer}
-                    onServerRemoved={handleServerRemoved}
-                    onVpnStatusChanged={refreshVpnStatus}
+                    language={appSettings.language}
+                    t={t}
+                    protocols={activeCache.protocols}
+                    clients={activeCache.clients}
+                    statsByClient={activeCache.statsByClient}
+                    linksCache={activeCache.linksCache}
+                    selectedClientId={activeCache.selectedClientId}
+                    loadingInitial={!activeCache.loaded}
+                    refreshingStats={refreshingStatsServerId === activeServer.id}
+                    loadingLinksId={loadingLinksId}
+                    onSelectClient={handleSelectClient}
+                    onCreateClient={handleCreateClient}
+                    onDeleteClient={handleDeleteClient}
+                    onRefreshStats={() => refreshStatsForServer(activeServer.id)}
+                    onOpenServersTab={() => selectTab("servers")}
                     onOpenQr={setActiveQr}
+                    onToast={showToast}
                   />
+                )}
+
+                {activeTab === "servers" && (
+                  <ProtocolsView
+                    key={`servers-${activeServer.id}`}
+                    protocols={activeCache.protocols}
+                    loading={!activeCache.loaded}
+                    t={t}
+                    onInstallProtocol={handleInstallProtocol}
+                    onRemoveProtocol={handleRemoveProtocol}
+                  />
+                )}
+
+                {activeTab === "settings" && (
+                  <SettingsView
+                    key={`settings-${activeServer.id}`}
+                    server={activeServer}
+                    settings={appSettings}
+                    t={t}
+                    onSettingsChange={handleSettingsChange}
+                    onServerRemoved={handleServerRemoved}
+                    onToast={showToast}
+                  />
+                )}
+              </AnimatePresence>
+
+              <AnimatePresence>
+                {toast && (
+                  <motion.div
+                    key={toast.id}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 8 }}
+                    transition={{ duration: 0.16 }}
+                    className={`pointer-events-none fixed right-6 bottom-6 z-40 max-w-sm rounded-xl border px-4 py-2.5 text-xs shadow-2xl ${
+                      toast.kind === "error"
+                        ? "border-red-500/35 bg-[#231014] text-red-200"
+                        : "border-white/12 bg-[#16161a] text-zinc-200"
+                    }`}
+                  >
+                    {toast.text}
+                  </motion.div>
                 )}
               </AnimatePresence>
             </main>
@@ -337,6 +775,7 @@ export function App() {
             {showConnectModal && (
               <ConnectSheet
                 mode="modal"
+                t={t}
                 onClose={() => setShowConnectModal(false)}
                 onConnected={handleServerConnected}
               />
@@ -347,12 +786,13 @@ export function App() {
             open={showSplitModal}
             state={splitTunnel}
             isConnected={vpnStatus.connected}
+            t={t}
             onStateChange={setSplitTunnel}
             onApplyAndReconnect={handleReconnectWithSplitRules}
             onClose={() => setShowSplitModal(false)}
           />
 
-          <QrModal link={activeQr} onClose={() => setActiveQr(null)} />
+          <QrModal link={activeQr} t={t} onClose={() => setActiveQr(null)} />
         </motion.div>
       )}
     </AnimatePresence>

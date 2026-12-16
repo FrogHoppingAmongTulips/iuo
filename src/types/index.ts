@@ -1,4 +1,6 @@
-export type ScreenTab = "vpn" | "servers";
+export type ScreenTab = "vpn" | "clients" | "servers" | "settings";
+
+export type AppLanguage = "en" | "ru";
 
 export type RoutingMode = "global" | "direct";
 
@@ -9,6 +11,11 @@ export type SplitRuleKind = "app" | "domain";
 export interface UiState {
   active_server_id: number | null;
   active_screen: string;
+}
+
+export interface AppSettings {
+  language: AppLanguage;
+  mask_ips: boolean;
 }
 
 export interface ServerItem {
@@ -90,6 +97,7 @@ export interface SplitTunnelState {
 export interface InstalledAppItem {
   name: string;
   value: string;
+  icon_data_url: string | null;
 }
 
 export interface VpnStatus {

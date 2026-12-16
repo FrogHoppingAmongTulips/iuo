@@ -1,14 +1,16 @@
 import { AnimatePresence, motion } from "framer-motion";
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
+import type { Translations } from "../i18n/translations";
 import type { ClientLinkItem } from "../types";
 
 interface QrModalProps {
   link: ClientLinkItem | null;
+  t: Translations;
   onClose: () => void;
 }
 
-export function QrModal({ link, onClose }: QrModalProps) {
+export function QrModal({ link, t, onClose }: QrModalProps) {
   const [copied, setCopied] = useState(false);
   const [qrUrl, setQrUrl] = useState("");
 
@@ -63,7 +65,8 @@ export function QrModal({ link, onClose }: QrModalProps) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-6 backdrop-blur-xl"
+          transition={{ duration: 0.16 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-6"
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               onClose();
@@ -71,10 +74,10 @@ export function QrModal({ link, onClose }: QrModalProps) {
           }}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 10 }}
-            transition={{ duration: 0.2 }}
+            initial={{ opacity: 0, scale: 0.98 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.98 }}
+            transition={{ duration: 0.16, ease: "easeOut" }}
             className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#141417] p-6 shadow-2xl"
           >
             <div className="mb-5 flex items-start justify-between gap-3">
@@ -85,9 +88,9 @@ export function QrModal({ link, onClose }: QrModalProps) {
               <button
                 type="button"
                 onClick={onClose}
-                className="shrink-0 text-xs text-zinc-400 transition hover:text-white"
+                className="shrink-0 rounded-full border border-white/12 px-3 py-1 text-xs text-zinc-400 transition hover:border-white/25 hover:text-white"
               >
-                Close
+                {t.common.close}
               </button>
             </div>
 
@@ -108,7 +111,11 @@ export function QrModal({ link, onClose }: QrModalProps) {
               onClick={() => void handleCopy()}
               className="mt-5 w-full rounded-full bg-white py-2.5 text-xs font-medium text-[#0b0b0d] transition hover:bg-zinc-200 active:scale-[0.99]"
             >
-              {copied ? "Copied" : link.protocol === "wireguard" ? "Copy config" : "Copy link"}
+              {copied
+                ? t.common.copied
+                : link.protocol === "wireguard"
+                  ? t.common.copyConfig
+                  : t.common.copyLink}
             </button>
           </motion.div>
         </motion.div>

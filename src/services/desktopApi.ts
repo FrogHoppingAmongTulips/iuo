@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AddServerPayload,
+  AppLanguage,
+  AppSettings,
   BootstrapData,
   ClientItem,
   ClientLinksData,
@@ -107,8 +109,14 @@ function createPreviewApi() {
   const startHero = mode === "hero";
   const startFresh = mode === "fresh";
   let activeServerId: number | null = startHero ? null : 1;
-  let activeScreen = mode === "servers" ? "servers" : "vpn";
+  let activeScreen =
+    mode === "servers" || mode === "clients" || mode === "settings" ? mode : "vpn";
   const nowSec = Math.floor(Date.now() / 1000);
+
+  let appSettings: AppSettings = {
+    language: "en",
+    mask_ips: true,
+  };
 
   let vpnStatus: VpnStatus = {
     connected: false,
@@ -136,12 +144,12 @@ function createPreviewApi() {
   };
 
   const previewApps: InstalledAppItem[] = [
-    { name: "Discord", value: "/Applications/Discord.app" },
-    { name: "Google Chrome", value: "/Applications/Google Chrome.app" },
-    { name: "Safari", value: "/Applications/Safari.app" },
-    { name: "Spotify", value: "/Applications/Spotify.app" },
-    { name: "Steam", value: "/Applications/Steam.app" },
-    { name: "Telegram", value: "/Applications/Telegram.app" },
+    { name: "Discord", value: "/Applications/Discord.app", icon_data_url: null },
+    { name: "Google Chrome", value: "/Applications/Google Chrome.app", icon_data_url: null },
+    { name: "Safari", value: "/Applications/Safari.app", icon_data_url: null },
+    { name: "Spotify", value: "/Applications/Spotify.app", icon_data_url: null },
+    { name: "Steam", value: "/Applications/Steam.app", icon_data_url: null },
+    { name: "Telegram", value: "/Applications/Telegram.app", icon_data_url: null },
   ];
 
   const servers: ServerItem[] = startHero
@@ -193,6 +201,14 @@ function createPreviewApi() {
     saveUiState: async (srvId: number | null, screen: string) => {
       activeServerId = srvId;
       activeScreen = screen;
+    },
+    getAppSettings: async (): Promise<AppSettings> => ({ ...appSettings }),
+    updateAppSettings: async (
+      language: AppLanguage,
+      maskIps: boolean,
+    ): Promise<AppSettings> => {
+      appSettings = { language, mask_ips: maskIps };
+      return { ...appSettings };
     },
     addServer: async (payload: AddServerPayload): Promise<ServerItem> => {
       await delay(300);
@@ -450,6 +466,16 @@ export const desktopApi = {
     isDevPreview() && previewApi
       ? previewApi.saveUiState(activeServerId, activeScreen)
       : callCommand<void>("save_ui_state", { activeServerId, activeScreen }),
+
+  getAppSettings: () =>
+    isDevPreview() && previewApi
+      ? previewApi.getAppSettings()
+      : callCommand<AppSettings>("get_app_settings"),
+
+  updateAppSettings: (language: AppLanguage, maskIps: boolean) =>
+    isDevPreview() && previewApi
+      ? previewApi.updateAppSettings(language, maskIps)
+      : callCommand<AppSettings>("update_app_settings", { language, maskIps }),
 
   addServer: (input: AddServerPayload) =>
     isDevPreview() && previewApi

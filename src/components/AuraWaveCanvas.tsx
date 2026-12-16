@@ -4,260 +4,329 @@ export type AuraMode = "idle" | "connecting" | "connected" | "error";
 
 interface AuraWaveCanvasProps {
   mode: AuraMode;
+  hovered?: boolean;
 }
 
-interface RGB {
-  r: number;
-  g: number;
-  b: number;
+const VERTEX_SRC = `
+attribute vec2 aPos;
+varying vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+`;
+
+const FRAGMENT_SRC = `
+precision highp float;
+varying vec2 vUv;
+uniform vec2 uRes;
+uniform float uTime;
+uniform float uIntensity;
+uniform float uError;
+uniform float uHover;
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
 }
 
-interface Palette {
-  c1: RGB;
-  c2: RGB;
-  c3: RGB;
-  intensity: number;
-  speed: number;
-  spread: number;
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
 }
 
-const PALETTES: Record<AuraMode, Palette> = {
-  idle: {
-    c1: { r: 220, g: 225, b: 235 },
-    c2: { r: 120, g: 130, b: 155 },
-    c3: { r: 70, g: 76, b: 92 },
-    intensity: 0.14,
-    speed: 0.32,
-    spread: 0.72,
-  },
-  connecting: {
-    c1: { r: 90, g: 150, b: 255 },
-    c2: { r: 145, g: 110, b: 255 },
-    c3: { r: 220, g: 235, b: 255 },
-    intensity: 0.52,
-    speed: 1.55,
-    spread: 0.96,
-  },
-  connected: {
-    c1: { r: 32, g: 98, b: 255 },
-    c2: { r: 124, g: 68, b: 255 },
-    c3: { r: 44, g: 205, b: 255 },
-    intensity: 0.88,
-    speed: 1.05,
-    spread: 1.18,
-  },
-  error: {
-    c1: { r: 185, g: 12, b: 30 },
-    c2: { r: 118, g: 4, b: 18 },
-    c3: { r: 245, g: 44, b: 58 },
-    intensity: 0.92,
-    speed: 0.9,
-    spread: 1.16,
-  },
-};
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.52;
+  mat2 m = mat2(0.80, 0.60, -0.60, 0.80);
+  for (int i = 0; i < 4; i++) {
+    v += a * noise(p);
+    p = m * p * 2.03 + vec2(1.7, 9.2);
+    a *= 0.5;
+  }
+  return v;
 }
 
-function lerpRgb(a: RGB, b: RGB, t: number): RGB {
-  return {
-    r: lerp(a.r, b.r, t),
-    g: lerp(a.g, b.g, t),
-    b: lerp(a.b, b.b, t),
-  };
+void main() {
+  vec2 aspect = vec2(uRes.x / max(uRes.y, 1.0), 1.0);
+  vec2 p = (vUv - 0.5) * aspect * 2.15;
+  float t = uTime * 0.24;
+
+  vec2 q = vec2(
+    fbm(p + vec2(t * 0.65, -t * 0.45)),
+    fbm(p + vec2(-t * 0.50 + 5.2, t * 0.60 + 1.3))
+  );
+
+  vec2 r = vec2(
+    fbm(p + 2.35 * q + vec2(1.7 + t * 0.35, 9.2 - t * 0.28)),
+    fbm(p + 2.35 * q + vec2(8.3 - t * 0.30, 2.8 + t * 0.40))
+  );
+
+  float field = fbm(p + 2.1 * r);
+
+  float topBias = smoothstep(-0.35, 0.92, vUv.y + (q.y - 0.5) * 0.48);
+  float distCenter = length((vUv - vec2(0.5, 0.46)) * aspect);
+  float centerAura = exp(-distCenter * distCenter * 2.5);
+
+  float ridgeA = 1.0 - smoothstep(0.0, 0.055, abs(field - 0.52));
+  float ridgeB = 1.0 - smoothstep(0.0, 0.085, abs(q.x - 0.48));
+  float halo = 1.0 - smoothstep(0.0, 0.24, abs(field - 0.52));
+
+  float body = smoothstep(0.32, 0.82, field) * (0.48 + 0.65 * topBias);
+  float filament = pow(ridgeA, 1.65) * 0.92 + pow(ridgeB, 2.0) * 0.35 + halo * 0.22;
+
+  vec3 baseBg = vec3(0.043, 0.043, 0.051);
+  vec3 monoCloud = vec3(0.68, 0.70, 0.74);
+  vec3 monoEdge = vec3(0.96, 0.97, 1.0);
+
+  vec3 errCloud = vec3(0.56, 0.04, 0.09);
+  vec3 errEdge = vec3(1.0, 0.22, 0.28);
+
+  vec3 cloudCol = mix(monoCloud, errCloud, uError);
+  vec3 edgeCol = mix(monoEdge, errEdge, uError);
+
+  float effective = clamp(uIntensity + uHover * 0.30, 0.0, 1.18);
+  vec3 col = baseBg;
+  col += cloudCol * body * (0.58 * effective);
+  col += edgeCol * filament * (0.64 * effective);
+  col += mix(vec3(0.90, 0.92, 0.96), vec3(0.84, 0.08, 0.14), uError) * centerAura * (0.14 * effective + uHover * 0.22);
+
+  float vignette = smoothstep(1.38, 0.28, distCenter);
+  col = mix(baseBg, col, 0.38 + 0.62 * vignette);
+
+  float grain = (hash(gl_FragCoord.xy + fract(uTime) * 37.0) - 0.5) * 0.022;
+  col = clamp(col + grain, 0.0, 1.0);
+
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+function compileShader(gl: WebGLRenderingContext, type: number, src: string): WebGLShader | null {
+  const shader = gl.createShader(type);
+  if (!shader) {
+    return null;
+  }
+  gl.shaderSource(shader, src);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    gl.deleteShader(shader);
+    return null;
+  }
+  return shader;
 }
 
-export function AuraWaveCanvas({ mode }: AuraWaveCanvasProps) {
+function createProgram(gl: WebGLRenderingContext): WebGLProgram | null {
+  const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SRC);
+  const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SRC);
+  if (!vs || !fs) {
+    return null;
+  }
+  const prog = gl.createProgram();
+  if (!prog) {
+    return null;
+  }
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    gl.deleteProgram(prog);
+    return null;
+  }
+  return prog;
+}
+
+function targetForMode(mode: AuraMode): { intensity: number; speed: number; error: number } {
+  switch (mode) {
+    case "connected":
+      return { intensity: 0.95, speed: 1.0, error: 0.0 };
+    case "connecting":
+      return { intensity: 0.56, speed: 1.45, error: 0.0 };
+    case "error":
+      return { intensity: 1.0, speed: 0.85, error: 1.0 };
+    default:
+      return { intensity: 0.12, speed: 0.42, error: 0.0 };
+  }
+}
+
+export function AuraWaveCanvas({ mode, hovered = false }: AuraWaveCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const modeRef = useRef<AuraMode>(mode);
+  const hoverRef = useRef<boolean>(hovered);
   modeRef.current = mode;
+  hoverRef.current = hovered;
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) {
       return;
     }
+
+    const gl = canvas.getContext("webgl", {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      powerPreference: "low-power",
+    });
+
+    if (gl) {
+      const program = createProgram(gl);
+      if (program) {
+        const buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]),
+          gl.STATIC_DRAW,
+        );
+
+        const posLoc = gl.getAttribLocation(program, "aPos");
+        const uRes = gl.getUniformLocation(program, "uRes");
+        const uTime = gl.getUniformLocation(program, "uTime");
+        const uIntensity = gl.getUniformLocation(program, "uIntensity");
+        const uError = gl.getUniformLocation(program, "uError");
+        const uHover = gl.getUniformLocation(program, "uHover");
+
+        const initial = targetForMode(modeRef.current);
+        let curIntensity = initial.intensity;
+        let curSpeed = initial.speed;
+        let curError = initial.error;
+        let curHover = hoverRef.current ? 1 : 0;
+        let simTime = 0;
+        let lastTs = performance.now();
+        let rafId = 0;
+
+        const resize = () => {
+          const parent = canvas.parentElement;
+          if (!parent) {
+            return;
+          }
+          const dpr = Math.min(window.devicePixelRatio || 1, 1.35);
+          const w = Math.max(1, Math.round(parent.clientWidth * dpr));
+          const h = Math.max(1, Math.round(parent.clientHeight * dpr));
+          if (canvas.width !== w || canvas.height !== h) {
+            canvas.width = w;
+            canvas.height = h;
+            gl.viewport(0, 0, w, h);
+          }
+        };
+
+        resize();
+        window.addEventListener("resize", resize);
+
+        const render = (now: number) => {
+          if (document.hidden) {
+            lastTs = now;
+            rafId = requestAnimationFrame(render);
+            return;
+          }
+          const dt = Math.min(0.05, (now - lastTs) / 1000);
+          lastTs = now;
+
+          const target = targetForMode(modeRef.current);
+          const modeBlend = Math.min(1, dt * 2.4);
+          const hoverBlend = Math.min(1, dt * 1.75);
+          curIntensity += (target.intensity - curIntensity) * modeBlend;
+          curSpeed += (target.speed - curSpeed) * modeBlend;
+          curError += (target.error - curError) * modeBlend;
+          curHover += ((hoverRef.current ? 1 : 0) - curHover) * hoverBlend;
+
+          simTime += dt * curSpeed;
+
+          gl.useProgram(program);
+          gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+          gl.enableVertexAttribArray(posLoc);
+          gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+          gl.uniform2f(uRes, canvas.width, canvas.height);
+          gl.uniform1f(uTime, simTime);
+          gl.uniform1f(uIntensity, curIntensity);
+          gl.uniform1f(uError, curError);
+          gl.uniform1f(uHover, curHover);
+
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+          rafId = requestAnimationFrame(render);
+        };
+
+        rafId = requestAnimationFrame(render);
+        return () => {
+          cancelAnimationFrame(rafId);
+          window.removeEventListener("resize", resize);
+          gl.deleteBuffer(buffer);
+          gl.deleteProgram(program);
+        };
+      }
+    }
+
     const ctx = canvas.getContext("2d");
     if (!ctx) {
       return;
     }
 
-    const particles = Array.from({ length: 54 }, (_, idx) => ({
-      angle: (idx / 54) * Math.PI * 2,
-      radiusFactor: 0.42 + ((idx * 37) % 100) / 140,
-      speed: 0.18 + ((idx * 19) % 100) / 280,
-      size: 1.1 + ((idx * 13) % 10) / 6,
-      phase: idx * 0.73,
-    }));
-
-    let current: Palette = {
-      c1: { ...PALETTES[modeRef.current].c1 },
-      c2: { ...PALETTES[modeRef.current].c2 },
-      c3: { ...PALETTES[modeRef.current].c3 },
-      intensity: PALETTES[modeRef.current].intensity,
-      speed: PALETTES[modeRef.current].speed,
-      spread: PALETTES[modeRef.current].spread,
-    };
-
     let rafId = 0;
     let time = 0;
     let lastTs = performance.now();
+    let curIntensity = targetForMode(modeRef.current).intensity;
+    let curError = targetForMode(modeRef.current).error;
+    let curHover = hoverRef.current ? 1 : 0;
 
-    const resize = () => {
+    const resize2d = () => {
       const parent = canvas.parentElement;
       if (!parent) {
         return;
       }
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = parent.clientWidth;
-      const h = parent.clientHeight;
-      if (w > 0 && h > 0) {
-        canvas.width = Math.round(w * dpr);
-        canvas.height = Math.round(h * dpr);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      }
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      canvas.width = Math.round(parent.clientWidth * dpr);
+      canvas.height = Math.round(parent.clientHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
 
-    resize();
-    window.addEventListener("resize", resize);
+    resize2d();
+    window.addEventListener("resize", resize2d);
 
-    const draw = (now: number) => {
-      if (document.hidden) {
-        lastTs = now;
-        rafId = requestAnimationFrame(draw);
-        return;
-      }
-
+    const draw2d = (now: number) => {
       const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
+      const target = targetForMode(modeRef.current);
+      curIntensity += (target.intensity - curIntensity) * Math.min(1, dt * 2.5);
+      curError += (target.error - curError) * Math.min(1, dt * 2.5);
+      curHover += ((hoverRef.current ? 1 : 0) - curHover) * Math.min(1, dt * 2.0);
+      time += dt * target.speed;
 
-      const target = PALETTES[modeRef.current];
-      const blend = Math.min(1, dt * 3.8);
-      current = {
-        c1: lerpRgb(current.c1, target.c1, blend),
-        c2: lerpRgb(current.c2, target.c2, blend),
-        c3: lerpRgb(current.c3, target.c3, blend),
-        intensity: lerp(current.intensity, target.intensity, blend),
-        speed: lerp(current.speed, target.speed, blend),
-        spread: lerp(current.spread, target.spread, blend),
-      };
-
-      time += dt * current.speed;
-
-      const parent = canvas.parentElement;
-      const w = parent ? parent.clientWidth : 900;
-      const h = parent ? parent.clientHeight : 640;
-      const cx = w * 0.5;
-      const cy = h * 0.45;
-      const baseRadius = Math.min(w, h) * 0.34 * current.spread;
-
-      ctx.globalCompositeOperation = "source-over";
+      const w = canvas.parentElement?.clientWidth ?? 900;
+      const h = canvas.parentElement?.clientHeight ?? 640;
       ctx.fillStyle = "#0b0b0d";
       ctx.fillRect(0, 0, w, h);
 
-      ctx.globalCompositeOperation = "lighter";
+      const r = Math.round(215 + curError * 25);
+      const g = Math.round(220 * (1 - curError) + 26 * curError);
+      const b = Math.round(230 * (1 - curError) + 38 * curError);
+      const alpha = Math.min(0.55, (curIntensity + curHover * 0.25) * 0.42);
+      const grad = ctx.createRadialGradient(
+        w * (0.5 + Math.cos(time * 0.5) * 0.08),
+        h * (0.42 + Math.sin(time * 0.4) * 0.06),
+        20,
+        w * 0.5,
+        h * 0.45,
+        Math.min(w, h) * 0.55,
+      );
+      grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`);
+      grad.addColorStop(1, "rgba(11, 11, 13, 0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
 
-      const blobs: { ox: number; oy: number; r: number; color: RGB; alpha: number }[] = [
-        {
-          ox: Math.cos(time * 0.85) * baseRadius * 0.28,
-          oy: Math.sin(time * 0.72) * baseRadius * 0.22,
-          r: baseRadius * (1.05 + Math.sin(time * 1.1) * 0.08),
-          color: current.c1,
-          alpha: 0.46 * current.intensity,
-        },
-        {
-          ox: Math.cos(time * 0.62 + 2.1) * baseRadius * 0.34,
-          oy: Math.sin(time * 0.94 + 1.4) * baseRadius * 0.26,
-          r: baseRadius * (0.95 + Math.cos(time * 0.9) * 0.1),
-          color: current.c2,
-          alpha: 0.42 * current.intensity,
-        },
-        {
-          ox: Math.cos(time * 1.08 + 4.2) * baseRadius * 0.25,
-          oy: Math.sin(time * 0.8 + 3.6) * baseRadius * 0.24,
-          r: baseRadius * (0.82 + Math.sin(time * 1.45) * 0.09),
-          color: current.c3,
-          alpha: 0.34 * current.intensity,
-        },
-        {
-          ox: Math.sin(time * 0.5) * baseRadius * 0.14,
-          oy: Math.cos(time * 0.65) * baseRadius * 0.14,
-          r: baseRadius * 0.65,
-          color: current.c1,
-          alpha: 0.28 * current.intensity,
-        },
-      ];
-
-      for (const blob of blobs) {
-        const grad = ctx.createRadialGradient(
-          cx + blob.ox,
-          cy + blob.oy,
-          blob.r * 0.04,
-          cx + blob.ox,
-          cy + blob.oy,
-          blob.r,
-        );
-        const rr = Math.round(blob.color.r);
-        const gg = Math.round(blob.color.g);
-        const bb = Math.round(blob.color.b);
-        grad.addColorStop(0, `rgba(${rr}, ${gg}, ${bb}, ${blob.alpha.toFixed(3)})`);
-        grad.addColorStop(0.5, `rgba(${rr}, ${gg}, ${bb}, ${(blob.alpha * 0.36).toFixed(3)})`);
-        grad.addColorStop(1, "rgba(11, 11, 13, 0)");
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(cx + blob.ox, cy + blob.oy, blob.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      if (current.intensity > 0.2) {
-        for (let ring = 0; ring < 3; ring++) {
-          ctx.beginPath();
-          const ringRadius = baseRadius * (0.56 + ring * 0.16);
-          const steps = 96;
-          for (let i = 0; i <= steps; i++) {
-            const theta = (i / steps) * Math.PI * 2;
-            const wobble =
-              Math.sin(theta * 3 + time * (1.2 + ring * 0.35) + ring) * (10 + ring * 4) +
-              Math.cos(theta * 5 - time * 0.9 + ring * 1.7) * 5;
-            const r = ringRadius + wobble * current.intensity;
-            const px = cx + Math.cos(theta) * r;
-            const py = cy + Math.sin(theta) * r;
-            if (i === 0) {
-              ctx.moveTo(px, py);
-            } else {
-              ctx.lineTo(px, py);
-            }
-          }
-          ctx.closePath();
-          const rc = ring === 1 ? current.c3 : current.c1;
-          ctx.strokeStyle = `rgba(${Math.round(rc.r)}, ${Math.round(rc.g)}, ${Math.round(rc.b)}, ${(0.18 * current.intensity).toFixed(3)})`;
-          ctx.lineWidth = 1.4;
-          ctx.stroke();
-        }
-
-        for (const p of particles) {
-          const a = p.angle + time * p.speed;
-          const radialPulse = 1 + Math.sin(time * 1.6 + p.phase) * 0.12;
-          const dist = baseRadius * p.radiusFactor * radialPulse;
-          const px = cx + Math.cos(a) * dist;
-          const py = cy + Math.sin(a) * dist;
-          const twinkle = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(time * 2.4 + p.phase));
-          const pColor = p.phase % 2 > 1 ? current.c3 : current.c1;
-          ctx.fillStyle = `rgba(${Math.round(pColor.r)}, ${Math.round(pColor.g)}, ${Math.round(pColor.b)}, ${(0.45 * current.intensity * twinkle).toFixed(3)})`;
-          ctx.beginPath();
-          ctx.arc(px, py, p.size, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      rafId = requestAnimationFrame(draw);
+      rafId = requestAnimationFrame(draw2d);
     };
 
-    rafId = requestAnimationFrame(draw);
+    rafId = requestAnimationFrame(draw2d);
     return () => {
       cancelAnimationFrame(rafId);
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", resize2d);
     };
   }, []);
 
