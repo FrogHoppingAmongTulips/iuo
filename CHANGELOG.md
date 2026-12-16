@@ -2,6 +2,15 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [1.3.0] — 2026-12-16
+### Added
+- Built-in 1-click desktop VPN client (`VpnView`, `core/vpn.rs`, `infra/sysproxy.rs`): automatic download of local `Xray-core`, System Proxy activation for macOS/Windows/Linux, automatic proxy cleanup on disconnect and app exit, live external IP lookup, real latency ping (`ms`), protocol switching (`VLESS REALITY Vision`, `VLESS REALITY XHTTP`, `Hysteria 2`), and `Global` / `Direct` routing modes.
+
+### Changed
+- Translated the entire user interface and backend messages to English.
+- Split the workspace into two clean top tabs: **`VPN`** and **`Servers`**.
+- Refined `DitherBackdrop` into a clean edge-only blue-and-white dither contour with a dark high-contrast center safe zone so `Name` and all form labels remain crisp and readable.
+
 ## [1.2.0] — 2026-12-16
 ### Исправлено
 - Исправлена ошибка `core: Failed to get format of /usr/local/etc/xray/config.json.next`: временный файл переименован в `config.next.json` с явным флагом `-format json`.

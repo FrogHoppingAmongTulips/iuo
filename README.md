@@ -1,39 +1,34 @@
 # iuo
 
-Нативное десктопное приложение на Rust (`Tauri v2`) для macOS, Windows и Linux для управления VPS по SSH в стиле Termius, выборочной установки протоколов `Xray-core` (VLESS REALITY Vision, VLESS REALITY XHTTP, Hysteria 2), мониторинга ресурсов и быстрой выдачи клиентских ссылок и QR-кодов.
+Minimalist cross-platform desktop app built with Rust (`Tauri v2`) and React/TypeScript for managing Linux VPS nodes over direct SSH, deploying `Xray-core` protocols on demand, and connecting with 1-click desktop VPN protection.
 
-## Возможности
-- Прямое подключение к VPS по SSH (`IP:порт`, пользователь, пароль -> автоматическая установка `Ed25519`-ключа и локальное шифрование `AES-256-GCM`).
-- Список серверов с запоминанием последнего открытого сервера и раздела (логика Termius).
-- Сводка сервера: CPU, RAM, диск, сеть, uptime, статус Xray, проверка открытых портов (`ss -tulnp`) и перезапуск Xray с предварительной валидацией (`xray run -test`).
-- Выборочная установка и переключение протоколов: **VLESS REALITY Vision**, **VLESS REALITY XHTTP**, **Hysteria 2** (самоподписанный TLS с `pinSHA256`).
-- Управление клиентами (одно имя сразу на все активные протоколы сервера), копирование ссылок и полноэкранный QR-код для сканирования с телефона.
+## Features
+- **Direct SSH onboarding:** Connect with `IP`, `Port`, `Username`, and `Password` — `iuo` installs an `Ed25519` key automatically, verifies host fingerprint (TOFU), and encrypts local credentials with `AES-256-GCM`.
+- **1-Click Desktop VPN (`VPN` tab):** Runs a local `Xray-core` client with automatic OS System Proxy configuration (macOS, Windows, Linux), automatic proxy restoration on disconnect or exit, public IP check, real latency ping (`ms`), protocol switching, and `Global` / `Direct` routing.
+- **On-Demand VPS Protocols (`Servers` tab):** Install or remove **VLESS REALITY Vision**, **VLESS REALITY XHTTP**, and **Hysteria 2** individually with automatic free-port selection and config validation (`xray run -test -format json`).
+- **Clients & QR Codes:** Create clients once across all installed protocols, copy single/all URIs, scan inline or fullscreen QR codes (`v2RayTun`, `v2rayNG`, `Hiddify`), or cleanly wipe `iuo` (`Xray-core`, configs, certificates, and SSH key) from a VPS.
 
-## Установка готового пакета
-Скачайте установщик из раздела **Releases** на GitHub:
-- **macOS (Apple Silicon / Intel):** `iuo_*.dmg`
-- **Windows:** `iuo_*_x64-setup.exe` или `iuo_*_x64_en-US.msi`
-- **Linux:** `iuo_*.AppImage` или `iuo_*.deb`
+## Requirements
+- Rust (stable toolchain)
+- Node.js 20+
 
-## Сборка из исходников
-Требования: Rust (stable toolchain) и Node.js 20+.
-
-Установка зависимостей (одна команда):
+## Quick Start
+Install dependencies:
 ```bash
 npm install
 ```
 
-Запуск в режиме разработки (одна команда):
+Run in development mode:
 ```bash
 npm run tauri:dev
 ```
 
-Сборка установочного пакета под текущую ОС:
+Build native installer (`.dmg`, `.msi`/`.exe`, `.deb`/`.AppImage`):
 ```bash
 npm run tauri:build
 ```
 
-## Проверка и тесты
+## Verification
 ```bash
 npm run build && (cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test)
 ```
