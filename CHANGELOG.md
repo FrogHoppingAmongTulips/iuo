@@ -2,6 +2,10 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [1.8.2] — 2026-12-16
+### Added
+- Clicking the client `Created` date in `Clients` toggles between the short creation date and the exact creation time (`HH:MM:SS`).
+
 ## [1.8.1] — 2026-12-16
 ### Fixed
 - Fixed React 19 batched state updater bug in `hydrateServer` that skipped fetching client protocol keys on load and falsely displayed "No active protocols on this server" in `Clients` when protocols were installed.

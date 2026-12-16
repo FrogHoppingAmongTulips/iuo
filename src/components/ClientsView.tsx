@@ -44,6 +44,19 @@ function formatDateShort(unixSec: number, lang: AppLanguage): string {
   });
 }
 
+function formatTimeExact(unixSec: number, lang: AppLanguage): string {
+  if (!unixSec || unixSec <= 0) {
+    return "—";
+  }
+  const locale = lang === "ru" ? "ru-RU" : "en-US";
+  return new Date(unixSec * 1000).toLocaleTimeString(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
 function formatLastSeenExact(unixSec: number | null, lang: AppLanguage, t: Translations): string {
   if (!unixSec || unixSec <= 0) {
     return t.clients.noActivityYet;
@@ -95,6 +108,7 @@ export function ClientsView({
   const [creatingClient, setCreatingClient] = useState(false);
   const [deletingClientId, setDeletingClientId] = useState<number | null>(null);
   const [pulseState, setPulseState] = useState<{ key: string; seq: number } | null>(null);
+  const [showCreatedTime, setShowCreatedTime] = useState<Record<number, boolean>>({});
 
   const hasAnyInstalled = protocols.some((p) => p.enabled);
   const selectedClient = clients.find((c) => c.id === selectedClientId) ?? null;
@@ -269,9 +283,20 @@ export function ClientsView({
 
               <div>
                 <p className="text-[11px] text-zinc-500">{t.clients.created}</p>
-                <p className="mt-1 text-sm font-medium text-white">
-                  {formatDateShort(selectedClient.created_at, language)}
-                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setShowCreatedTime((prev) => ({
+                      ...prev,
+                      [selectedClient.id]: !prev[selectedClient.id],
+                    }))
+                  }
+                  className="mono-nums mt-1 block text-left text-sm font-medium text-white transition hover:text-zinc-300"
+                >
+                  {showCreatedTime[selectedClient.id]
+                    ? formatTimeExact(selectedClient.created_at, language)
+                    : formatDateShort(selectedClient.created_at, language)}
+                </button>
               </div>
             </div>
 
