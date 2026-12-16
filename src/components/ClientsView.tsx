@@ -44,17 +44,24 @@ function formatDateShort(unixSec: number, lang: AppLanguage): string {
   });
 }
 
-function formatTimeExact(unixSec: number, lang: AppLanguage): string {
+function formatDateTimeExact(unixSec: number, lang: AppLanguage): string {
   if (!unixSec || unixSec <= 0) {
     return "—";
   }
   const locale = lang === "ru" ? "ru-RU" : "en-US";
-  return new Date(unixSec * 1000).toLocaleTimeString(locale, {
+  const d = new Date(unixSec * 1000);
+  const datePart = d.toLocaleDateString(locale, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+  const timePart = d.toLocaleTimeString(locale, {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
     hour12: false,
   });
+  return `${datePart}, ${timePart}`;
 }
 
 function formatLastSeenExact(unixSec: number | null, lang: AppLanguage, t: Translations): string {
@@ -294,7 +301,7 @@ export function ClientsView({
                   className="mono-nums mt-1 block text-left text-sm font-medium text-white transition hover:text-zinc-300"
                 >
                   {showCreatedTime[selectedClient.id]
-                    ? formatTimeExact(selectedClient.created_at, language)
+                    ? formatDateTimeExact(selectedClient.created_at, language)
                     : formatDateShort(selectedClient.created_at, language)}
                 </button>
               </div>
