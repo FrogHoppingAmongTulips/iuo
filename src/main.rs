@@ -1,3 +1,5 @@
+#[allow(dead_code)]
+mod api;
 mod bot;
 mod config;
 mod core;
@@ -24,7 +26,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db = Database::connect(&cfg.database_url).await?;
     let core = AppCore::new(db, crypto);
 
-    tracing::info!("бот запущен");
+    tracing::info!(
+        api_bind = %cfg.api_bind,
+        webapp_configured = cfg.webapp_url.is_some(),
+        "бот запущен"
+    );
     bot::run_bot(cfg.bot_token, core, cfg.admin_telegram_id).await;
     Ok(())
 }

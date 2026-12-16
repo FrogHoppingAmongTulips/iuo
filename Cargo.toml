@@ -8,6 +8,7 @@ aes-gcm = "0.10"
 base64 = "0.22"
 dotenvy = "0.15"
 hex = "0.4"
+hmac = "0.12"
 image = { version = "0.25", default-features = false, features = ["png"] }
 qrcode = { version = "0.15", default-features = false, features = ["image"] }
 rand = "0.8"
@@ -23,5 +24,6 @@ thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
 urlencoding = "2"
 uuid = { version = "1", features = ["v4"] }

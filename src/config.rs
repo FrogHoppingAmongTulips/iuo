@@ -15,6 +15,8 @@ pub struct AppConfig {
     pub admin_telegram_id: i64,
     pub master_key: [u8; 32],
     pub database_url: String,
+    pub api_bind: String,
+    pub webapp_url: Option<String>,
 }
 
 impl AppConfig {
@@ -55,11 +57,31 @@ impl AppConfig {
             .filter(|value| !value.is_empty())
             .unwrap_or_else(|| "sqlite://tgvpn.db?mode=rwc".to_string());
 
+        let api_bind = lookup("API_BIND")
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "127.0.0.1:8080".to_string());
+
+        let webapp_url = lookup("WEBAPP_URL")
+            .map(|value| value.trim().trim_end_matches('/').to_string())
+            .filter(|value| !value.is_empty());
+
+        if let Some(ref url) = webapp_url
+            && !url.starts_with("https://")
+        {
+            return Err(ConfigError::Invalid(
+                "WEBAPP_URL",
+                "адрес Mini App должен начинаться с https://".into(),
+            ));
+        }
+
         Ok(Self {
             bot_token,
             admin_telegram_id,
             master_key,
             database_url,
+            api_bind,
+            webapp_url,
         })
     }
 }
@@ -101,6 +123,26 @@ mod tests {
         assert_eq!(cfg.admin_telegram_id, 998877);
         assert_eq!(cfg.master_key, [0xab; 32]);
         assert_eq!(cfg.database_url, "sqlite::memory:");
+        assert_eq!(cfg.api_bind, "127.0.0.1:8080");
+        assert_eq!(cfg.webapp_url, None);
+    }
+
+    #[test]
+    fn accepts_https_webapp_url_and_rejects_http() {
+        let mut env = sample_env();
+        env.insert(
+            "WEBAPP_URL",
+            "https://example.trycloudflare.com/".to_string(),
+        );
+        let cfg = AppConfig::from_lookup(|k| env.get(k).cloned()).unwrap();
+        assert_eq!(
+            cfg.webapp_url.as_deref(),
+            Some("https://example.trycloudflare.com")
+        );
+
+        env.insert("WEBAPP_URL", "http://localhost:8080".to_string());
+        let err = AppConfig::from_lookup(|k| env.get(k).cloned()).unwrap_err();
+        assert!(matches!(err, ConfigError::Invalid("WEBAPP_URL", _)));
     }
 
     #[test]

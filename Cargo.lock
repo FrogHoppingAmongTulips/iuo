@@ -4049,6 +4049,7 @@ dependencies = [
  "base64 0.22.1",
  "dotenvy",
  "hex",
+ "hmac 0.12.1",
  "image",
  "qrcode",
  "rand 0.8.8",
@@ -4064,6 +4065,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "url",
  "urlencoding",
  "uuid",
 ]
