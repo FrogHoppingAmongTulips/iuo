@@ -58,7 +58,24 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: "iuo v__VERSION__"
-          releaseBody: "Установочные пакеты iuo для macOS (.dmg), Windows (.msi / .exe) и Linux (.deb / .AppImage)."
+          releaseBody: |
+            ## Download
+
+            | Platform | Architecture | File |
+            | :-- | :-- | :-- |
+            | **macOS** | Apple Silicon (M1–M4) | `iuo___VERSION___aarch64.dmg` |
+            | **macOS** | Intel | `iuo___VERSION___x64.dmg` |
+            | **Windows** | 64-bit installer | `iuo___VERSION___x64-setup.exe` |
+            | **Windows** | 64-bit MSI | `iuo___VERSION___x64_en-US.msi` |
+            | **Linux** | Debian / Ubuntu | `iuo___VERSION___amd64.deb` |
+            | **Linux** | Fedora / RHEL | `iuo-__VERSION__-1.x86_64.rpm` |
+            | **Linux** | Any distro | `iuo___VERSION___amd64.AppImage` |
+
+            Files are listed under **Assets** below.
+
+            > [!NOTE]
+            > The macOS build is not notarized. If macOS says the app is damaged, run once:
+            > `xattr -cr /Applications/iuo.app`
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

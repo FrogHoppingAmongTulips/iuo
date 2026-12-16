@@ -14,6 +14,7 @@ pub fn list_installed_apps() -> Vec<InstalledApp> {
     scan_platform_apps()
 }
 
+#[cfg(any(target_os = "macos", test))]
 pub fn extract_png_from_icns(bytes: &[u8]) -> Option<Vec<u8>> {
     if bytes.len() < 16 || &bytes[0..4] != b"icns" {
         return None;

@@ -9,6 +9,7 @@ pub fn disable_system_proxy() -> Result<(), String> {
     disable_platform_proxy()
 }
 
+#[cfg(any(target_os = "macos", test))]
 pub fn parse_macos_network_services(raw: &str) -> Vec<String> {
     raw.lines()
         .skip(1)
