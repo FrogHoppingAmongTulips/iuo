@@ -4,8 +4,11 @@ pub mod inline;
 use crate::core::AppCore;
 use std::collections::HashMap;
 use std::sync::Arc;
+use teloxide::payloads::SetChatMenuButtonSetters;
 use teloxide::prelude::*;
+use teloxide::types::{MenuButton, WebAppInfo};
 use tokio::sync::Mutex;
+use url::Url;
 
 #[derive(Debug, Clone)]
 pub enum PendingInput {
@@ -27,14 +30,16 @@ pub enum PendingInput {
 pub struct BotState {
     pub core: AppCore,
     pub admin_id: i64,
+    pub webapp_url: Option<Url>,
     pub pending: Mutex<HashMap<i64, PendingInput>>,
 }
 
 impl BotState {
-    pub fn new(core: AppCore, admin_id: i64) -> Self {
+    pub fn new(core: AppCore, admin_id: i64, webapp_url: Option<Url>) -> Self {
         Self {
             core,
             admin_id,
+            webapp_url,
             pending: Mutex::new(HashMap::new()),
         }
     }
@@ -56,9 +61,21 @@ impl BotState {
     }
 }
 
-pub async fn run_bot(token: String, core: AppCore, admin_id: i64) {
+pub async fn run_bot(token: String, core: AppCore, admin_id: i64, webapp_url: Option<String>) {
     let bot = Bot::new(token);
-    let state = Arc::new(BotState::new(core, admin_id));
+    let parsed_url = webapp_url.and_then(|raw| Url::parse(&raw).ok());
+
+    if let Some(ref url) = parsed_url {
+        let menu_button = MenuButton::WebApp {
+            text: "Панель".to_string(),
+            web_app: WebAppInfo { url: url.clone() },
+        };
+        if let Err(err) = bot.set_chat_menu_button().menu_button(menu_button).await {
+            tracing::warn!(error = %err, "не удалось обновить кнопку меню Mini App");
+        }
+    }
+
+    let state = Arc::new(BotState::new(core, admin_id, parsed_url));
 
     let handler = dptree::entry()
         .branch(Update::filter_message().endpoint(handlers::handle_message))

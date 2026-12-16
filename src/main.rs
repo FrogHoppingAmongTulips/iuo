@@ -1,4 +1,3 @@
-#[allow(dead_code)]
 mod api;
 mod bot;
 mod config;
@@ -11,6 +10,7 @@ use crate::config::AppConfig;
 use crate::core::AppCore;
 use crate::crypto::Crypto;
 use crate::db::Database;
+use std::path::PathBuf;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -29,8 +29,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(
         api_bind = %cfg.api_bind,
         webapp_configured = cfg.webapp_url.is_some(),
-        "бот запущен"
+        "tgvpn запущен"
     );
-    bot::run_bot(cfg.bot_token, core, cfg.admin_telegram_id).await;
+
+    let api_core = core.clone();
+    let api_token = cfg.bot_token.clone();
+    let api_bind = cfg.api_bind.clone();
+    let web_dist = PathBuf::from("web/dist");
+
+    let api_task = api::serve(
+        &api_bind,
+        api_core,
+        api_token,
+        cfg.admin_telegram_id,
+        web_dist,
+    );
+    let bot_task = bot::run_bot(cfg.bot_token, core, cfg.admin_telegram_id, cfg.webapp_url);
+
+    tokio::select! {
+        res = api_task => {
+            if let Err(err) = res {
+                tracing::error!(error = %err, "ошибка HTTP-сервера Mini App");
+                return Err(err.into());
+            }
+        }
+        _ = bot_task => {}
+    }
+
     Ok(())
 }

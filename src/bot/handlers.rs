@@ -7,7 +7,7 @@ use teloxide::payloads::{EditMessageTextSetters, SendMessageSetters, SendPhotoSe
 use teloxide::prelude::*;
 use teloxide::types::{
     InlineKeyboardButton, InlineKeyboardMarkup, InputFile, MaybeInaccessibleMessage, MessageId,
-    ParseMode,
+    ParseMode, WebAppInfo,
 };
 use teloxide::utils::html;
 
@@ -653,6 +653,12 @@ async fn render_servers_list(
         .and_then(|s| s.active_server_id);
 
     let mut rows = Vec::new();
+    if let Some(ref url) = state.webapp_url {
+        rows.push(vec![InlineKeyboardButton::web_app(
+            "Открыть приложение",
+            WebAppInfo { url: url.clone() },
+        )]);
+    }
     for server in &servers {
         let marker = if Some(server.id) == active_id {
             "● "
@@ -717,7 +723,14 @@ async fn render_dashboard(
         clients.len()
     );
 
-    let kb = InlineKeyboardMarkup::new(vec![
+    let mut rows = Vec::new();
+    if let Some(ref url) = state.webapp_url {
+        rows.push(vec![InlineKeyboardButton::web_app(
+            "Открыть приложение",
+            WebAppInfo { url: url.clone() },
+        )]);
+    }
+    rows.extend(vec![
         vec![
             InlineKeyboardButton::callback("Протоколы", format!("proto:menu:{server_id}")),
             InlineKeyboardButton::callback("Клиенты и ключи", format!("cli:list:{server_id}")),
@@ -735,6 +748,7 @@ async fn render_dashboard(
             InlineKeyboardButton::callback("Удалить сервер", format!("srv:del_ask:{server_id}")),
         ],
     ]);
+    let kb = InlineKeyboardMarkup::new(rows);
 
     send_or_edit(bot, chat_id, msg_id, &text, kb).await
 }
