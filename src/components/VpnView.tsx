@@ -195,14 +195,14 @@ export function VpnView({
 
   const ringClass =
     auraMode === "error"
-      ? "border-[#ff3b4e] shadow-[0_0_48px_rgba(220,20,60,0.58),inset_0_0_26px_rgba(220,20,60,0.22)]"
+      ? "border-[#ff3b4e] shadow-[0_0_38px_rgba(220,20,60,0.52),inset_0_0_24px_rgba(220,20,60,0.2)]"
       : auraMode === "connected"
-        ? "border-white shadow-[0_0_52px_rgba(255,255,255,0.34),inset_0_0_28px_rgba(255,255,255,0.14)]"
+        ? "border-[#4ade80] shadow-[0_0_40px_rgba(34,197,94,0.42),inset_0_0_24px_rgba(34,197,94,0.16)]"
         : auraMode === "connecting"
-          ? "border-white/85 shadow-[0_0_38px_rgba(255,255,255,0.28)]"
+          ? "border-[#4ade80]/75 shadow-[0_0_30px_rgba(34,197,94,0.3)]"
           : buttonHovered
-            ? "border-white/95 shadow-[0_0_50px_rgba(255,255,255,0.30),inset_0_0_24px_rgba(255,255,255,0.09)]"
-            : "border-white/55 shadow-[0_0_22px_rgba(255,255,255,0.10),inset_0_0_12px_rgba(255,255,255,0.03)]";
+            ? "border-white/90 shadow-[0_0_38px_rgba(255,255,255,0.24),inset_0_0_18px_rgba(255,255,255,0.08)]"
+            : "border-white/45 shadow-[0_0_18px_rgba(255,255,255,0.08),inset_0_0_10px_rgba(255,255,255,0.02)]";
 
   return (
     <motion.div
@@ -212,43 +212,45 @@ export function VpnView({
       transition={{ duration: 0.16 }}
       className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-[#0b0b0d]"
     >
-      <AuraWaveCanvas mode={auraMode} hovered={buttonHovered} />
-
       <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6">
-        <button
-          type="button"
-          disabled={connecting || !protocolsLoaded}
-          onMouseEnter={() => setButtonHovered(true)}
-          onMouseLeave={() => setButtonHovered(false)}
-          onClick={() => void handlePrimaryToggle()}
-          className={`flex h-[206px] w-[206px] flex-col items-center justify-center rounded-full border-[1.5px] bg-[#0b0b0d]/72 transition-all duration-700 ease-out active:scale-[0.98] disabled:opacity-75 ${ringClass}`}
-        >
-          <span
-            className={`text-[20px] font-medium tracking-tight transition-colors duration-700 ${
-              buttonHovered || isConnectedToThisServer ? "text-white" : "text-zinc-200"
-            }`}
+        <div className="relative flex items-center justify-center">
+          <AuraWaveCanvas mode={auraMode} hovered={buttonHovered} />
+
+          <button
+            type="button"
+            disabled={connecting || !protocolsLoaded}
+            onMouseEnter={() => setButtonHovered(true)}
+            onMouseLeave={() => setButtonHovered(false)}
+            onClick={() => void handlePrimaryToggle()}
+            className={`relative z-10 flex h-[206px] w-[206px] flex-col items-center justify-center rounded-full border-[1.5px] bg-[#0b0b0d]/88 transition-all duration-700 ease-out active:scale-[0.98] disabled:opacity-75 ${ringClass}`}
           >
-            {buttonLabel}
-          </span>
-          {isConnectedToThisServer && !connecting && (
-            <span className="mt-1.5 text-[11px] text-zinc-400">
-              {isTunnelBroken
-                ? t.vpn.tapToStop
-                : vpnStatus.tun_active
-                  ? t.vpn.tunActiveTap
-                  : t.vpn.tapToDisconnect}
+            <span
+              className={`text-[20px] font-medium tracking-tight transition-colors duration-700 ${
+                buttonHovered || isConnectedToThisServer ? "text-white" : "text-zinc-200"
+              }`}
+            >
+              {buttonLabel}
             </span>
-          )}
-        </button>
+            {isConnectedToThisServer && !connecting && (
+              <span className="mt-1.5 text-[11px] text-zinc-400">
+                {isTunnelBroken
+                  ? t.vpn.tapToStop
+                  : vpnStatus.tun_active
+                    ? t.vpn.tunActiveTap
+                    : t.vpn.tapToDisconnect}
+              </span>
+            )}
+          </button>
+        </div>
 
         {error && (
-          <p className="mt-6 max-w-md text-center text-xs leading-relaxed text-[#ff8b94]">
+          <p className="relative z-10 mt-6 max-w-md text-center text-xs leading-relaxed text-[#ff8b94]">
             {error}
           </p>
         )}
 
         {!error && isTunnelBroken && (
-          <p className="mt-6 max-w-md text-center text-xs leading-relaxed text-[#ff8b94]">
+          <p className="relative z-10 mt-6 max-w-md text-center text-xs leading-relaxed text-[#ff8b94]">
             {t.vpn.tunnelBrokenHint}
           </p>
         )}
@@ -257,7 +259,7 @@ export function VpnView({
           <button
             type="button"
             onClick={onOpenServersTab}
-            className="mt-6 rounded-full bg-white px-5 py-2 text-xs font-medium text-[#0b0b0d] transition hover:bg-zinc-200"
+            className="relative z-10 mt-6 rounded-full bg-white px-5 py-2 text-xs font-medium text-[#0b0b0d] transition hover:bg-zinc-200"
           >
             {t.vpn.installProtocolCta}
           </button>
@@ -321,9 +323,7 @@ export function VpnView({
                             }`}
                           >
                             <span>{label}</span>
-                            <span className="mono-nums text-[10px] text-zinc-500">
-                              :{proto.port}
-                            </span>
+                            {active && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
                           </button>
                         );
                       })}

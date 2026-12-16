@@ -2,6 +2,12 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [1.6.1] — 2026-12-16
+### Changed
+- Confined `AuraWaveCanvas` on `VPN` to a compact ~2–3 cm halo centered tightly around the Connect circle over matte `#0B0B0D` (no full-screen glare): emerald green glow when connecting/connected and crimson red on error.
+- Removed the `Copy all` button from `Clients`.
+- Removed port numbers from the upward VPN protocol selector menu.
+
 ## [1.6.0] — 2026-12-16
 ### Added
 - **4-Tab Top Navigation (`VPN` | `Clients` | `Servers` | `Settings`):** Promoted `Clients` to a dedicated top-level tab and added `Settings` with live **English / Русский** language switching, default IP masking toggle, and server management (`Restart`, `Remove`, `Wipe`).

@@ -19,10 +19,10 @@ void main() {
 const FRAGMENT_SRC = `
 precision highp float;
 varying vec2 vUv;
-uniform vec2 uRes;
 uniform float uTime;
 uniform float uIntensity;
-uniform float uError;
+uniform float uGreen;
+uniform float uRed;
 uniform float uHover;
 
 float hash(vec2 p) {
@@ -46,60 +46,62 @@ float fbm(vec2 p) {
   mat2 m = mat2(0.80, 0.60, -0.60, 0.80);
   for (int i = 0; i < 4; i++) {
     v += a * noise(p);
-    p = m * p * 2.03 + vec2(1.7, 9.2);
+    p = m * p * 2.02 + vec2(1.7, 9.2);
     a *= 0.5;
   }
   return v;
 }
 
 void main() {
-  vec2 aspect = vec2(uRes.x / max(uRes.y, 1.0), 1.0);
-  vec2 p = (vUv - 0.5) * aspect * 2.15;
-  float t = uTime * 0.24;
+  vec2 centered = (vUv - 0.5) * 2.0;
+  float dist = length(centered);
+  float t = uTime * 0.34;
 
+  vec2 p = centered * 2.2;
   vec2 q = vec2(
-    fbm(p + vec2(t * 0.65, -t * 0.45)),
-    fbm(p + vec2(-t * 0.50 + 5.2, t * 0.60 + 1.3))
+    fbm(p + vec2(t * 0.6, -t * 0.45)),
+    fbm(p + vec2(-t * 0.5 + 4.3, t * 0.55 + 1.9))
   );
+  float field = fbm(p + 1.85 * q);
 
-  vec2 r = vec2(
-    fbm(p + 2.35 * q + vec2(1.7 + t * 0.35, 9.2 - t * 0.28)),
-    fbm(p + 2.35 * q + vec2(8.3 - t * 0.30, 2.8 + t * 0.40))
-  );
+  float outerFade = 1.0 - smoothstep(0.45, 0.98, dist);
+  float innerSoft = smoothstep(0.30, 0.50, dist);
+  float rimPeak = exp(-pow((dist - 0.52) / 0.20, 2.0));
+  float waveDist = dist + (field - 0.5) * 0.14;
+  float waveEnvelope = (1.0 - smoothstep(0.46, 0.94, waveDist)) * innerSoft;
 
-  float field = fbm(p + 2.1 * r);
-
-  float topBias = smoothstep(-0.35, 0.92, vUv.y + (q.y - 0.5) * 0.48);
-  float distCenter = length((vUv - vec2(0.5, 0.46)) * aspect);
-  float centerAura = exp(-distCenter * distCenter * 2.5);
-
-  float ridgeA = 1.0 - smoothstep(0.0, 0.055, abs(field - 0.52));
-  float ridgeB = 1.0 - smoothstep(0.0, 0.085, abs(q.x - 0.48));
-  float halo = 1.0 - smoothstep(0.0, 0.24, abs(field - 0.52));
-
-  float body = smoothstep(0.32, 0.82, field) * (0.48 + 0.65 * topBias);
-  float filament = pow(ridgeA, 1.65) * 0.92 + pow(ridgeB, 2.0) * 0.35 + halo * 0.22;
+  float ridge = 1.0 - smoothstep(0.0, 0.075, abs(field - 0.5));
+  float filament = pow(ridge, 1.75) * waveEnvelope;
 
   vec3 baseBg = vec3(0.043, 0.043, 0.051);
-  vec3 monoCloud = vec3(0.68, 0.70, 0.74);
-  vec3 monoEdge = vec3(0.96, 0.97, 1.0);
+  vec3 idleBody = vec3(0.58, 0.60, 0.66);
+  vec3 idleEdge = vec3(0.88, 0.90, 0.95);
 
-  vec3 errCloud = vec3(0.56, 0.04, 0.09);
-  vec3 errEdge = vec3(1.0, 0.22, 0.28);
+  vec3 greenBody = vec3(0.07, 0.64, 0.36);
+  vec3 greenEdge = vec3(0.32, 0.94, 0.58);
 
-  vec3 cloudCol = mix(monoCloud, errCloud, uError);
-  vec3 edgeCol = mix(monoEdge, errEdge, uError);
+  vec3 redBody = vec3(0.68, 0.06, 0.12);
+  vec3 redEdge = vec3(1.0, 0.24, 0.30);
 
-  float effective = clamp(uIntensity + uHover * 0.30, 0.0, 1.18);
+  vec3 bodyCol = idleBody;
+  vec3 edgeCol = idleEdge;
+  bodyCol = mix(bodyCol, greenBody, uGreen);
+  edgeCol = mix(edgeCol, greenEdge, uGreen);
+  bodyCol = mix(bodyCol, redBody, uRed);
+  edgeCol = mix(edgeCol, redEdge, uRed);
+
+  float hoverBoost = uHover * (1.0 - max(uGreen, uRed)) * 0.34 + uHover * 0.12;
+  float strength = clamp(uIntensity + hoverBoost, 0.0, 1.05);
+
+  float bodyMask = (rimPeak * 0.62 + waveEnvelope * smoothstep(0.32, 0.78, field) * 0.55) * outerFade;
   vec3 col = baseBg;
-  col += cloudCol * body * (0.58 * effective);
-  col += edgeCol * filament * (0.64 * effective);
-  col += mix(vec3(0.90, 0.92, 0.96), vec3(0.84, 0.08, 0.14), uError) * centerAura * (0.14 * effective + uHover * 0.22);
+  col += bodyCol * bodyMask * (0.68 * strength);
+  col += edgeCol * filament * (0.58 * strength);
 
-  float vignette = smoothstep(1.38, 0.28, distCenter);
-  col = mix(baseBg, col, 0.38 + 0.62 * vignette);
+  float edgeClamp = smoothstep(1.0, 0.84, dist);
+  col = mix(baseBg, col, edgeClamp);
 
-  float grain = (hash(gl_FragCoord.xy + fract(uTime) * 37.0) - 0.5) * 0.022;
+  float grain = (hash(gl_FragCoord.xy + fract(uTime) * 29.0) - 0.5) * 0.014 * outerFade;
   col = clamp(col + grain, 0.0, 1.0);
 
   gl_FragColor = vec4(col, 1.0);
@@ -140,16 +142,21 @@ function createProgram(gl: WebGLRenderingContext): WebGLProgram | null {
   return prog;
 }
 
-function targetForMode(mode: AuraMode): { intensity: number; speed: number; error: number } {
+function targetForMode(mode: AuraMode): {
+  intensity: number;
+  speed: number;
+  green: number;
+  red: number;
+} {
   switch (mode) {
     case "connected":
-      return { intensity: 0.95, speed: 1.0, error: 0.0 };
+      return { intensity: 0.88, speed: 0.95, green: 1.0, red: 0.0 };
     case "connecting":
-      return { intensity: 0.56, speed: 1.45, error: 0.0 };
+      return { intensity: 0.62, speed: 1.45, green: 0.9, red: 0.0 };
     case "error":
-      return { intensity: 1.0, speed: 0.85, error: 1.0 };
+      return { intensity: 0.92, speed: 0.85, green: 0.0, red: 1.0 };
     default:
-      return { intensity: 0.12, speed: 0.42, error: 0.0 };
+      return { intensity: 0.1, speed: 0.4, green: 0.0, red: 0.0 };
   }
 }
 
@@ -166,6 +173,11 @@ export function AuraWaveCanvas({ mode, hovered = false }: AuraWaveCanvasProps) {
       return;
     }
 
+    const size = 430;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    canvas.width = Math.round(size * dpr);
+    canvas.height = Math.round(size * dpr);
+
     const gl = canvas.getContext("webgl", {
       alpha: false,
       antialias: false,
@@ -177,6 +189,7 @@ export function AuraWaveCanvas({ mode, hovered = false }: AuraWaveCanvasProps) {
     if (gl) {
       const program = createProgram(gl);
       if (program) {
+        gl.viewport(0, 0, canvas.width, canvas.height);
         const buffer = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         gl.bufferData(
@@ -186,38 +199,21 @@ export function AuraWaveCanvas({ mode, hovered = false }: AuraWaveCanvasProps) {
         );
 
         const posLoc = gl.getAttribLocation(program, "aPos");
-        const uRes = gl.getUniformLocation(program, "uRes");
         const uTime = gl.getUniformLocation(program, "uTime");
         const uIntensity = gl.getUniformLocation(program, "uIntensity");
-        const uError = gl.getUniformLocation(program, "uError");
+        const uGreen = gl.getUniformLocation(program, "uGreen");
+        const uRed = gl.getUniformLocation(program, "uRed");
         const uHover = gl.getUniformLocation(program, "uHover");
 
         const initial = targetForMode(modeRef.current);
         let curIntensity = initial.intensity;
         let curSpeed = initial.speed;
-        let curError = initial.error;
+        let curGreen = initial.green;
+        let curRed = initial.red;
         let curHover = hoverRef.current ? 1 : 0;
         let simTime = 0;
         let lastTs = performance.now();
         let rafId = 0;
-
-        const resize = () => {
-          const parent = canvas.parentElement;
-          if (!parent) {
-            return;
-          }
-          const dpr = Math.min(window.devicePixelRatio || 1, 1.35);
-          const w = Math.max(1, Math.round(parent.clientWidth * dpr));
-          const h = Math.max(1, Math.round(parent.clientHeight * dpr));
-          if (canvas.width !== w || canvas.height !== h) {
-            canvas.width = w;
-            canvas.height = h;
-            gl.viewport(0, 0, w, h);
-          }
-        };
-
-        resize();
-        window.addEventListener("resize", resize);
 
         const render = (now: number) => {
           if (document.hidden) {
@@ -229,11 +225,12 @@ export function AuraWaveCanvas({ mode, hovered = false }: AuraWaveCanvasProps) {
           lastTs = now;
 
           const target = targetForMode(modeRef.current);
-          const modeBlend = Math.min(1, dt * 2.4);
+          const modeBlend = Math.min(1, dt * 2.6);
           const hoverBlend = Math.min(1, dt * 1.75);
           curIntensity += (target.intensity - curIntensity) * modeBlend;
           curSpeed += (target.speed - curSpeed) * modeBlend;
-          curError += (target.error - curError) * modeBlend;
+          curGreen += (target.green - curGreen) * modeBlend;
+          curRed += (target.red - curRed) * modeBlend;
           curHover += ((hoverRef.current ? 1 : 0) - curHover) * hoverBlend;
 
           simTime += dt * curSpeed;
@@ -243,10 +240,10 @@ export function AuraWaveCanvas({ mode, hovered = false }: AuraWaveCanvasProps) {
           gl.enableVertexAttribArray(posLoc);
           gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
 
-          gl.uniform2f(uRes, canvas.width, canvas.height);
           gl.uniform1f(uTime, simTime);
           gl.uniform1f(uIntensity, curIntensity);
-          gl.uniform1f(uError, curError);
+          gl.uniform1f(uGreen, curGreen);
+          gl.uniform1f(uRed, curRed);
           gl.uniform1f(uHover, curHover);
 
           gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -256,7 +253,6 @@ export function AuraWaveCanvas({ mode, hovered = false }: AuraWaveCanvasProps) {
         rafId = requestAnimationFrame(render);
         return () => {
           cancelAnimationFrame(rafId);
-          window.removeEventListener("resize", resize);
           gl.deleteBuffer(buffer);
           gl.deleteProgram(program);
         };
@@ -267,74 +263,50 @@ export function AuraWaveCanvas({ mode, hovered = false }: AuraWaveCanvasProps) {
     if (!ctx) {
       return;
     }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     let rafId = 0;
-    let time = 0;
     let lastTs = performance.now();
-    let curIntensity = targetForMode(modeRef.current).intensity;
-    let curError = targetForMode(modeRef.current).error;
+    const initial = targetForMode(modeRef.current);
+    let curIntensity = initial.intensity;
+    let curGreen = initial.green;
+    let curRed = initial.red;
     let curHover = hoverRef.current ? 1 : 0;
-
-    const resize2d = () => {
-      const parent = canvas.parentElement;
-      if (!parent) {
-        return;
-      }
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      canvas.width = Math.round(parent.clientWidth * dpr);
-      canvas.height = Math.round(parent.clientHeight * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-
-    resize2d();
-    window.addEventListener("resize", resize2d);
 
     const draw2d = (now: number) => {
       const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
       const target = targetForMode(modeRef.current);
       curIntensity += (target.intensity - curIntensity) * Math.min(1, dt * 2.5);
-      curError += (target.error - curError) * Math.min(1, dt * 2.5);
-      curHover += ((hoverRef.current ? 1 : 0) - curHover) * Math.min(1, dt * 2.0);
-      time += dt * target.speed;
+      curGreen += (target.green - curGreen) * Math.min(1, dt * 2.5);
+      curRed += (target.red - curRed) * Math.min(1, dt * 2.5);
+      curHover += ((hoverRef.current ? 1 : 0) - curHover) * Math.min(1, dt * 1.8);
 
-      const w = canvas.parentElement?.clientWidth ?? 900;
-      const h = canvas.parentElement?.clientHeight ?? 640;
       ctx.fillStyle = "#0b0b0d";
-      ctx.fillRect(0, 0, w, h);
+      ctx.fillRect(0, 0, size, size);
 
-      const r = Math.round(215 + curError * 25);
-      const g = Math.round(220 * (1 - curError) + 26 * curError);
-      const b = Math.round(230 * (1 - curError) + 38 * curError);
+      const r = Math.round(180 * (1 - curGreen) * (1 - curRed) + 34 * curGreen + 235 * curRed);
+      const g = Math.round(186 * (1 - curGreen) * (1 - curRed) + 197 * curGreen + 42 * curRed);
+      const b = Math.round(196 * (1 - curGreen) * (1 - curRed) + 94 * curGreen + 58 * curRed);
       const alpha = Math.min(0.55, (curIntensity + curHover * 0.25) * 0.42);
-      const grad = ctx.createRadialGradient(
-        w * (0.5 + Math.cos(time * 0.5) * 0.08),
-        h * (0.42 + Math.sin(time * 0.4) * 0.06),
-        20,
-        w * 0.5,
-        h * 0.45,
-        Math.min(w, h) * 0.55,
-      );
+      const grad = ctx.createRadialGradient(size / 2, size / 2, 95, size / 2, size / 2, 205);
       grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`);
       grad.addColorStop(1, "rgba(11, 11, 13, 0)");
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
+      ctx.fillRect(0, 0, size, size);
 
       rafId = requestAnimationFrame(draw2d);
     };
 
     rafId = requestAnimationFrame(draw2d);
-    return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener("resize", resize2d);
-    };
+    return () => cancelAnimationFrame(rafId);
   }, []);
 
   return (
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 h-full w-full"
+      className="pointer-events-none absolute top-1/2 left-1/2 h-[430px] w-[430px] -translate-x-1/2 -translate-y-1/2"
     />
   );
 }

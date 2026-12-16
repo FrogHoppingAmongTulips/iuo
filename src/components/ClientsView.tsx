@@ -282,19 +282,6 @@ export function ClientsView({
                   </button>
                 )}
 
-                {activeLinksData && activeLinksData.links.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const allUris = activeLinksData.links.map((l) => l.uri).join("\n\n");
-                      void copyText(`all-${selectedClient.id}`, allUris);
-                    }}
-                    className="rounded-full bg-white px-4 py-1.5 text-xs font-medium text-[#0b0b0d] transition hover:bg-zinc-200"
-                  >
-                    {copiedKey === `all-${selectedClient.id}` ? t.common.copied : t.common.copyAll}
-                  </button>
-                )}
-
                 <button
                   type="button"
                   disabled={deletingClientId === selectedClient.id}

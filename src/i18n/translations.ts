@@ -22,7 +22,6 @@ export interface Translations {
     installed: string;
     copy: string;
     copyConfig: string;
-    copyAll: string;
     copyLink: string;
     copied: string;
     fullscreen: string;
@@ -164,7 +163,6 @@ const EN: Translations = {
     installed: "Installed",
     copy: "Copy",
     copyConfig: "Copy config",
-    copyAll: "Copy all",
     copyLink: "Copy link",
     copied: "Copied",
     fullscreen: "Fullscreen",
@@ -314,7 +312,6 @@ const RU: Translations = {
     installed: "Установлен",
     copy: "Копировать",
     copyConfig: "Копировать конфиг",
-    copyAll: "Копировать все",
     copyLink: "Копировать ссылку",
     copied: "Скопировано",
     fullscreen: "На весь экран",
