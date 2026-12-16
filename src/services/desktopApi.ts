@@ -78,6 +78,13 @@ function defaultPreviewProtocols(startFresh: boolean): ProtocolItem[] {
       enabled: false,
     },
     {
+      id: "vless_ws",
+      title: "VLESS WebSocket TLS",
+      transport: "TCP",
+      port: 2083,
+      enabled: false,
+    },
+    {
       id: "hysteria2",
       title: "Hysteria 2",
       transport: "UDP",
@@ -85,10 +92,24 @@ function defaultPreviewProtocols(startFresh: boolean): ProtocolItem[] {
       enabled: !startFresh,
     },
     {
+      id: "shadowsocks_2022",
+      title: "Shadowsocks 2022",
+      transport: "TCP",
+      port: 8388,
+      enabled: false,
+    },
+    {
       id: "trojan",
       title: "Trojan TLS",
       transport: "TCP",
       port: 8444,
+      enabled: false,
+    },
+    {
+      id: "vmess_tls",
+      title: "VMess WS TLS",
+      transport: "TCP",
+      port: 2087,
       enabled: false,
     },
     {
@@ -124,6 +145,8 @@ function createPreviewApi() {
     tun_active: false,
     server_id: null,
     server_name: null,
+    exit_server_id: null,
+    exit_server_name: null,
     protocol: null,
     protocol_title: null,
     routing_mode: "global",
@@ -403,9 +426,11 @@ function createPreviewApi() {
       serverId: number,
       protocol?: string,
       routingMode: RoutingMode = "global",
+      exitServerId?: number | null,
     ): Promise<VpnStatus> => {
       await delay(500);
       const srv = servers.find((s) => s.id === serverId);
+      const exitSrv = exitServerId ? servers.find((s) => s.id === exitServerId) : undefined;
       const protos = (protocolsByServer[serverId] ?? []).filter((p) => p.enabled);
       const chosen = protos.find((p) => p.id === protocol) ?? protos[0];
       if (!srv || !chosen) {
@@ -417,13 +442,15 @@ function createPreviewApi() {
         tun_active: routingMode === "global" && splitTunnel.enabled && splitTunnel.use_tun,
         server_id: srv.id,
         server_name: srv.name,
+        exit_server_id: exitSrv?.id ?? null,
+        exit_server_name: exitSrv?.name ?? null,
         protocol: chosen.id,
         protocol_title: chosen.title,
         routing_mode: routingMode,
         local_http_port: 10809,
         local_socks_port: 10808,
-        public_ip: srv.host,
-        latency_ms: 34,
+        public_ip: exitSrv?.host ?? srv.host,
+        latency_ms: exitSrv ? 68 : 34,
       };
       return { ...vpnStatus };
     },
@@ -436,6 +463,8 @@ function createPreviewApi() {
         tun_active: false,
         server_id: null,
         server_name: null,
+        exit_server_id: null,
+        exit_server_name: null,
         protocol: null,
         protocol_title: null,
         public_ip: "203.0.113.9",
@@ -575,13 +604,19 @@ export const desktopApi = {
       ? previewApi.getVpnStatus()
       : callCommand<VpnStatus>("get_vpn_status"),
 
-  connectVpn: (serverId: number, protocol?: string, routingMode: RoutingMode = "global") =>
+  connectVpn: (
+    serverId: number,
+    protocol?: string,
+    routingMode: RoutingMode = "global",
+    exitServerId?: number | null,
+  ) =>
     isDevPreview() && previewApi
-      ? previewApi.connectVpn(serverId, protocol, routingMode)
+      ? previewApi.connectVpn(serverId, protocol, routingMode, exitServerId)
       : callCommand<VpnStatus>("connect_vpn", {
           serverId,
           protocol: protocol ?? null,
           routingMode,
+          exitServerId: exitServerId ?? null,
         }),
 
   disconnectVpn: () =>

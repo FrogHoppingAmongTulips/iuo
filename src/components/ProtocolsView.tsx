@@ -11,7 +11,7 @@ interface ProtocolsViewProps {
   onRemoveProtocol: (proto: ProtocolItem) => Promise<void>;
 }
 
-const VLESS_IDS = new Set(["vless_vision", "vless_xhttp", "vless_grpc"]);
+const VLESS_IDS = new Set(["vless_vision", "vless_xhttp", "vless_grpc", "vless_ws"]);
 
 export function ProtocolsView({
   protocols,
@@ -41,11 +41,14 @@ export function ProtocolsView({
     vless_vision: { label: "REALITY Vision", description: t.protocols.visionDesc },
     vless_xhttp: { label: "REALITY XHTTP", description: t.protocols.xhttpDesc },
     vless_grpc: { label: "REALITY gRPC", description: t.protocols.grpcDesc },
+    vless_ws: { label: "WebSocket TLS", description: t.protocols.wsDesc },
   };
 
   const otherDescriptions: Record<string, string> = {
     hysteria2: t.protocols.hy2Desc,
+    shadowsocks_2022: t.protocols.ss2022Desc,
     trojan: t.protocols.trojanDesc,
+    vmess_tls: t.protocols.vmessDesc,
     wireguard: t.protocols.wgDesc,
   };
 

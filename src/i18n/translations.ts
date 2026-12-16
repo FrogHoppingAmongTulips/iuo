@@ -68,6 +68,8 @@ export interface Translations {
     split: string;
     global: string;
     direct: string;
+    addSecondServer: string;
+    singleServer: string;
   };
   clients: {
     newClientPlaceholder: string;
@@ -93,8 +95,11 @@ export interface Translations {
     visionDesc: string;
     xhttpDesc: string;
     grpcDesc: string;
+    wsDesc: string;
     hy2Desc: string;
+    ss2022Desc: string;
     trojanDesc: string;
+    vmessDesc: string;
     wgDesc: string;
   };
   split: {
@@ -208,6 +213,8 @@ const EN: Translations = {
     split: "Split",
     global: "Global",
     direct: "Direct",
+    addSecondServer: "+ 2nd server",
+    singleServer: "Single server",
   },
   clients: {
     newClientPlaceholder: "New client",
@@ -226,18 +233,22 @@ const EN: Translations = {
   protocols: {
     vlessTitle: "VLESS",
     vlessSubtitle:
-      "Modern XTLS protocol with REALITY TLS camouflage. Click to choose Vision, XHTTP, or gRPC format.",
-    vlessFormatsCount: "REALITY · 3 formats",
+      "Modern XTLS protocol with REALITY and TLS transports. Click to choose Vision, XHTTP, gRPC, or WebSocket.",
+    vlessFormatsCount: "4 formats",
     formatsBtn: "Formats",
     hideFormatsBtn: "Hide",
     installedCount: (count) => `${count} installed`,
     visionDesc: "Stable TCP tunnel with XTLS Vision flow and maximum client compatibility.",
     xhttpDesc: "Modern HTTP/2–3 stream transport engineered for strict DPI filtering.",
     grpcDesc: "Multiplexed gRPC framing over REALITY for steady persistent connections.",
+    wsDesc: "WebSocket over pinned TLS — reliable fallback for CDN and restricted networks.",
     hy2Desc:
       "High-speed UDP/QUIC protocol with TLS certificate pinning, ideal for unstable mobile links.",
+    ss2022Desc:
+      "Modern AEAD-2022 Shadowsocks cipher with minimal overhead and broad client support.",
     trojanDesc:
       "Lightweight TLS-encrypted TCP tunnel with pinned certificate verification and broad support.",
+    vmessDesc: "Classic encrypted VMess over WebSocket + TLS for broad app compatibility.",
     wgDesc:
       "Fast kernel-level UDP VPN tunnel on the VPS with native .conf files and scannable QR codes.",
   },
@@ -356,6 +367,8 @@ const RU: Translations = {
     split: "Туннель",
     global: "Весь трафик",
     direct: "Напрямую",
+    addSecondServer: "+ 2-й сервер",
+    singleServer: "Без 2-го сервера",
   },
   clients: {
     newClientPlaceholder: "Новый клиент",
@@ -374,18 +387,22 @@ const RU: Translations = {
   protocols: {
     vlessTitle: "VLESS",
     vlessSubtitle:
-      "Современный XTLS-протокол с маскировкой REALITY. Нажмите, чтобы выбрать Vision, XHTTP или gRPC.",
-    vlessFormatsCount: "REALITY · 3 формата",
+      "Современный XTLS-протокол с REALITY и TLS. Нажмите, чтобы выбрать Vision, XHTTP, gRPC или WebSocket.",
+    vlessFormatsCount: "4 формата",
     formatsBtn: "Форматы",
     hideFormatsBtn: "Скрыть",
     installedCount: (count) => `Установлено: ${count}`,
     visionDesc: "Стабильный TCP-туннель с потоком XTLS Vision и максимальной совместимостью.",
     xhttpDesc: "Современный транспорт HTTP/2–3 для обхода жёсткого DPI.",
     grpcDesc: "Мультиплексированный gRPC-поток поверх REALITY для стабильных соединений.",
+    wsDesc: "WebSocket поверх TLS — надёжный запасной вариант для строгих сетей.",
     hy2Desc:
       "Скоростной UDP/QUIC-протокол с проверкой сертификата, отлично работает на мобильной сети.",
+    ss2022Desc:
+      "Современный Shadowsocks 2022 с минимальной нагрузкой на сервер и широкой поддержкой.",
     trojanDesc:
       "Лёгкий TCP-туннель с TLS-шифрованием, пиннингом сертификата и широкой поддержкой.",
+    vmessDesc: "Классический зашифрованный VMess поверх WebSocket + TLS для совместимости.",
     wgDesc:
       "Быстрый ядерный UDP VPN-туннель на VPS с нативными .conf файлами и QR-кодами.",
   },

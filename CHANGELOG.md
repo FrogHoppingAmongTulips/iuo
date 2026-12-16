@@ -2,6 +2,12 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [1.8.0] — 2026-12-16
+### Added
+- **2-Server Multi-Hop Chaining (Double VPN):** When 2+ servers are added, a clean `+ 2nd server` / `→ <Server>` upward dropdown appears in the VPN dock; Xray automatically chains traffic through Server 1 → Server 2 via `sockopt.dialerProxy` with automatic best-protocol selection on the exit server and live route display (`Server 1 → Server 2`).
+- **Additional Protocols:** Added **Shadowsocks 2022** (`2022-blake3-aes-256-gcm` with deterministic per-client 32-byte PSKs), **VMess WS TLS**, and **VLESS WebSocket TLS** (4th option inside grouped `VLESS`), all verified on `Xray-core v26.11.9` with full traffic stats, click-to-copy URIs, QR codes, and built-in desktop VPN support.
+- **App Icon Update:** Replaced all macOS (`.icns`), Windows (`.ico`), PNG, and bundle icons with the user's crisp pixel-art Earth on black icon.
+
 ## [1.7.0] — 2026-12-16
 ### Changed
 - Removed the background animation canvas behind the VPN `Connect` button, keeping a clean matte `#0B0B0D` screen with only the circular ring's smooth dark-gray / dark-green / crimson glow.

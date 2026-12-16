@@ -52,6 +52,8 @@ const DEFAULT_VPN_STATUS: VpnStatus = {
   tun_active: false,
   server_id: null,
   server_name: null,
+  exit_server_id: null,
+  exit_server_name: null,
   protocol: null,
   protocol_title: null,
   routing_mode: "global",
@@ -87,6 +89,7 @@ export function App() {
   const [bootError, setBootError] = useState<string | null>(null);
   const [servers, setServers] = useState<ServerItem[]>([]);
   const [activeServerId, setActiveServerId] = useState<number | null>(null);
+  const [exitServerId, setExitServerId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<ScreenTab>("vpn");
   const [vpnStatus, setVpnStatus] = useState<VpnStatus>(DEFAULT_VPN_STATUS);
   const [splitTunnel, setSplitTunnel] = useState<SplitTunnelState>(DEFAULT_SPLIT_TUNNEL);
@@ -239,6 +242,7 @@ export function App() {
         }
         setServers(data.servers);
         setVpnStatus(status);
+        setExitServerId(status.exit_server_id);
         setSplitTunnel(split);
         setAppSettings(settings);
         const restoredId = data.ui_state.active_server_id;
@@ -279,6 +283,9 @@ export function App() {
 
   const selectServer = (serverId: number) => {
     setActiveServerId(serverId);
+    if (exitServerId === serverId) {
+      setExitServerId(null);
+    }
     void desktopApi.saveUiState(serverId, activeTab).catch(() => {});
   };
 
@@ -313,6 +320,9 @@ export function App() {
   };
 
   const handleServerRemoved = (removedId: number) => {
+    if (exitServerId === removedId) {
+      setExitServerId(null);
+    }
     setServerCache((prev) => {
       const next = { ...prev };
       delete next[removedId];
@@ -525,6 +535,7 @@ export function App() {
       vpnStatus.server_id,
       vpnStatus.protocol ?? undefined,
       vpnStatus.routing_mode,
+      vpnStatus.exit_server_id,
     );
     setVpnStatus(next);
   };
@@ -595,7 +606,9 @@ export function App() {
             <div className="no-scrollbar flex-1 space-y-1 overflow-y-auto px-3 pb-4">
               {servers.map((srv) => {
                 const isActive = srv.id === activeServer.id;
-                const isVpnNode = vpnStatus.connected && vpnStatus.server_id === srv.id;
+                const isVpnNode =
+                  vpnStatus.connected &&
+                  (vpnStatus.server_id === srv.id || vpnStatus.exit_server_id === srv.id);
                 const isHidden = ipOverrides[srv.id] ?? appSettings.mask_ips;
                 return (
                   <div
@@ -691,11 +704,14 @@ export function App() {
                   <VpnView
                     key={`vpn-${activeServer.id}`}
                     server={activeServer}
+                    servers={servers}
+                    selectedExitServerId={exitServerId}
                     protocols={activeCache.protocols}
                     protocolsLoaded={activeCache.loaded}
                     vpnStatus={vpnStatus}
                     splitTunnel={splitTunnel}
                     t={t}
+                    onSelectExitServer={setExitServerId}
                     onVpnStatusChange={setVpnStatus}
                     onOpenServersTab={() => selectTab("servers")}
                     onOpenSplitModal={() => setShowSplitModal(true)}

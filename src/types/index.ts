@@ -106,6 +106,8 @@ export interface VpnStatus {
   tun_active: boolean;
   server_id: number | null;
   server_name: string | null;
+  exit_server_id: number | null;
+  exit_server_name: string | null;
   protocol: string | null;
   protocol_title: string | null;
   routing_mode: RoutingMode;
