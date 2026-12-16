@@ -32,38 +32,6 @@ interface ClientsViewProps {
   onToast: (kind: "info" | "error", text: string) => void;
 }
 
-function formatDateShort(unixSec: number, lang: AppLanguage): string {
-  if (!unixSec || unixSec <= 0) {
-    return "—";
-  }
-  const locale = lang === "ru" ? "ru-RU" : "en-US";
-  return new Date(unixSec * 1000).toLocaleDateString(locale, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
-
-function formatDateTimeExact(unixSec: number, lang: AppLanguage): string {
-  if (!unixSec || unixSec <= 0) {
-    return "—";
-  }
-  const locale = lang === "ru" ? "ru-RU" : "en-US";
-  const d = new Date(unixSec * 1000);
-  const datePart = d.toLocaleDateString(locale, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-  const timePart = d.toLocaleTimeString(locale, {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  });
-  return `${datePart}, ${timePart}`;
-}
-
 function formatLastSeenExact(unixSec: number | null, lang: AppLanguage, t: Translations): string {
   if (!unixSec || unixSec <= 0) {
     return t.clients.noActivityYet;
@@ -115,7 +83,6 @@ export function ClientsView({
   const [creatingClient, setCreatingClient] = useState(false);
   const [deletingClientId, setDeletingClientId] = useState<number | null>(null);
   const [pulseState, setPulseState] = useState<{ key: string; seq: number } | null>(null);
-  const [showCreatedTime, setShowCreatedTime] = useState<Record<number, boolean>>({});
 
   const hasAnyInstalled = protocols.some((p) => p.enabled);
   const selectedClient = clients.find((c) => c.id === selectedClientId) ?? null;
@@ -268,7 +235,7 @@ export function ClientsView({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-6 border-b border-white/[0.08] pb-5">
+            <div className="grid grid-cols-2 gap-6 border-b border-white/[0.08] pb-5">
               <div>
                 <p className="text-[11px] text-zinc-500">{t.clients.trafficSpent}</p>
                 <p className="mono-nums mt-1 text-sm font-medium text-white">
@@ -286,24 +253,6 @@ export function ClientsView({
                 <p className="mono-nums mt-1 text-sm font-medium text-white">
                   {formatLastSeenExact(selectedStats?.last_seen_at ?? null, language, t)}
                 </p>
-              </div>
-
-              <div>
-                <p className="text-[11px] text-zinc-500">{t.clients.created}</p>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setShowCreatedTime((prev) => ({
-                      ...prev,
-                      [selectedClient.id]: !prev[selectedClient.id],
-                    }))
-                  }
-                  className="mono-nums mt-1 block text-left text-sm font-medium text-white transition hover:text-zinc-300"
-                >
-                  {showCreatedTime[selectedClient.id]
-                    ? formatDateTimeExact(selectedClient.created_at, language)
-                    : formatDateShort(selectedClient.created_at, language)}
-                </button>
               </div>
             </div>
 
