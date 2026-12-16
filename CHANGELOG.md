@@ -2,6 +2,11 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [1.7.0] — 2026-12-16
+### Changed
+- Removed the background animation canvas behind the VPN `Connect` button, keeping a clean matte `#0B0B0D` screen with only the circular ring's smooth dark-gray / dark-green / crimson glow.
+- Redesigned Split Tunneling into a simple, jargon-free dialog: removed manual `Enabled` and `TUN` switches, file paths, custom process input, and `sing-box`/`Xray` technical copy; added automatic TUN activation whenever apps are selected, filtered out macOS `/System/Applications/Utilities` clutter so real user apps appear first with native icons and checkmarks, renamed `Domains` to `Sites` with friendly presets, and auto-apply rules on `Done`.
+
 ## [1.6.3] — 2026-12-16
 ### Changed
 - Set VPN idle/disconnected halo & ring back to calm dark charcoal-gray, reserving crimson red strictly for connection errors/unhealthy tunnel and muted dark green for connected/connecting, with slow smooth transitions across all 3 states.

@@ -9,7 +9,6 @@ import type {
   SplitTunnelState,
   VpnStatus,
 } from "../types";
-import { AuraMode, AuraWaveCanvas } from "./AuraWaveCanvas";
 
 interface VpnViewProps {
   server: ServerItem;
@@ -57,7 +56,7 @@ export function VpnView({
   const isConnectedToThisServer = vpnStatus.connected && vpnStatus.server_id === server.id;
   const isTunnelBroken = isConnectedToThisServer && !vpnStatus.tunnel_healthy;
 
-  const auraMode: AuraMode = connecting
+  const buttonState = connecting
     ? "connecting"
     : error || isTunnelBroken
       ? "error"
@@ -194,15 +193,15 @@ export function VpnView({
           : t.vpn.connect;
 
   const ringClass =
-    auraMode === "error"
-      ? "border-[#dc2626] shadow-[0_0_36px_rgba(185,28,28,0.48),inset_0_0_22px_rgba(185,28,28,0.18)]"
-      : auraMode === "connected"
-        ? "border-[#16a34a] shadow-[0_0_34px_rgba(21,128,61,0.42),inset_0_0_20px_rgba(21,128,61,0.14)]"
-        : auraMode === "connecting"
-          ? "border-[#15803d] shadow-[0_0_28px_rgba(21,128,61,0.32),inset_0_0_16px_rgba(21,128,61,0.12)]"
+    buttonState === "error"
+      ? "border-[#dc2626] shadow-[0_0_34px_rgba(185,28,28,0.44),inset_0_0_20px_rgba(185,28,28,0.16)]"
+      : buttonState === "connected"
+        ? "border-[#16a34a] shadow-[0_0_32px_rgba(21,128,61,0.38),inset_0_0_18px_rgba(21,128,61,0.14)]"
+        : buttonState === "connecting"
+          ? "border-[#15803d] shadow-[0_0_26px_rgba(21,128,61,0.28),inset_0_0_14px_rgba(21,128,61,0.10)]"
           : buttonHovered
-            ? "border-zinc-400 shadow-[0_0_32px_rgba(161,161,170,0.22),inset_0_0_16px_rgba(161,161,170,0.08)]"
-            : "border-zinc-700 shadow-[0_0_16px_rgba(113,113,122,0.12),inset_0_0_10px_rgba(113,113,122,0.04)]";
+            ? "border-zinc-400 shadow-[0_0_30px_rgba(161,161,170,0.22),inset_0_0_14px_rgba(161,161,170,0.08)]"
+            : "border-zinc-700 shadow-[0_0_14px_rgba(113,113,122,0.10),inset_0_0_8px_rgba(113,113,122,0.04)]";
 
   return (
     <motion.div
@@ -213,26 +212,22 @@ export function VpnView({
       className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-[#0b0b0d]"
     >
       <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6">
-        <div className="relative flex items-center justify-center">
-          <AuraWaveCanvas mode={auraMode} hovered={buttonHovered} />
-
-          <button
-            type="button"
-            disabled={connecting || !protocolsLoaded}
-            onMouseEnter={() => setButtonHovered(true)}
-            onMouseLeave={() => setButtonHovered(false)}
-            onClick={() => void handlePrimaryToggle()}
-            className={`relative z-10 flex h-[206px] w-[206px] flex-col items-center justify-center rounded-full border-[1.5px] bg-[#0b0b0d]/88 transition-all duration-1000 ease-in-out active:scale-[0.98] disabled:opacity-75 ${ringClass}`}
+        <button
+          type="button"
+          disabled={connecting || !protocolsLoaded}
+          onMouseEnter={() => setButtonHovered(true)}
+          onMouseLeave={() => setButtonHovered(false)}
+          onClick={() => void handlePrimaryToggle()}
+          className={`flex h-[206px] w-[206px] flex-col items-center justify-center rounded-full border-[1.5px] bg-[#0e0e11] transition-all duration-1000 ease-in-out active:scale-[0.98] disabled:opacity-75 ${ringClass}`}
+        >
+          <span
+            className={`text-[20px] font-medium tracking-tight transition-colors duration-700 ${
+              buttonHovered || isConnectedToThisServer ? "text-white" : "text-zinc-200"
+            }`}
           >
-            <span
-              className={`text-[20px] font-medium tracking-tight transition-colors duration-700 ${
-                buttonHovered || isConnectedToThisServer ? "text-white" : "text-zinc-200"
-              }`}
-            >
-              {buttonLabel}
-            </span>
-          </button>
-        </div>
+            {buttonLabel}
+          </span>
+        </button>
 
         {error && (
           <p className="relative z-10 mt-6 max-w-md text-center text-xs leading-relaxed text-[#ff8b94]">
@@ -351,9 +346,7 @@ export function VpnView({
                   : "border-white/[0.1] bg-[#0b0b0d] text-zinc-400 hover:border-white/20 hover:text-white"
               }`}
             >
-              {splitTunnel.enabled
-                ? `${splitTunnel.use_tun ? "TUN" : t.vpn.split}${ruleCount > 0 ? ` · ${ruleCount}` : ""}`
-                : t.vpn.split}
+              {ruleCount > 0 ? `${t.vpn.split} · ${ruleCount}` : t.vpn.split}
             </button>
 
             <div className="inline-flex rounded-full border border-white/[0.08] bg-[#0b0b0d] p-0.5">

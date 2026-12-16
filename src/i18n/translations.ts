@@ -10,6 +10,7 @@ export interface Translations {
   common: {
     addServer: string;
     close: string;
+    done: string;
     cancel: string;
     add: string;
     added: string;
@@ -98,21 +99,19 @@ export interface Translations {
   };
   split: {
     title: string;
-    subtitle: string;
-    bypassSelected: string;
-    onlySelected: string;
-    perAppTun: string;
-    tunHint: string;
-    appsTab: (count: number) => string;
-    domainsTab: (count: number) => string;
-    filterAppsPlaceholder: string;
+    bypassLabel: string;
+    onlyLabel: string;
+    bypassHint: string;
+    onlyHint: string;
+    appsTab: string;
+    sitesTab: string;
+    searchAppsPlaceholder: string;
     scanningApps: string;
     noAppsFound: string;
-    customAppPlaceholder: string;
-    customDomainPlaceholder: string;
-    noDomainRules: string;
-    reconnectNotice: string;
-    applyReconnect: string;
+    customSitePlaceholder: string;
+    noSitesAdded: string;
+    selectedCount: (count: number) => string;
+    noneSelected: string;
     applying: string;
   };
   settings: {
@@ -151,6 +150,7 @@ const EN: Translations = {
   common: {
     addServer: "Add server",
     close: "Close",
+    done: "Done",
     cancel: "Cancel",
     add: "Add",
     added: "Added",
@@ -243,22 +243,19 @@ const EN: Translations = {
   },
   split: {
     title: "Split Tunneling",
-    subtitle: "Choose which apps and domains bypass or exclusively use the VPN.",
-    bypassSelected: "Bypass selected",
-    onlySelected: "Only via VPN",
-    perAppTun: "Per-App TUN",
-    tunHint:
-      "TUN routes selected apps through local sing-box into Xray and asks for admin password on connect.",
-    appsTab: (count) => `Apps (${count})`,
-    domainsTab: (count) => `Domains (${count})`,
-    filterAppsPlaceholder: "Filter installed apps (Discord, Telegram, Chrome)...",
-    scanningApps: "Scanning apps...",
-    noAppsFound: "No matching apps found.",
-    customAppPlaceholder: "Custom process or path (discord.exe or /Applications/App.app)",
-    customDomainPlaceholder: "Add domain or TLD (ru, ozon.ru, openai.com)",
-    noDomainRules: "No domain rules added yet.",
-    reconnectNotice: "Reconnect VPN to apply updated rules.",
-    applyReconnect: "Apply & Reconnect",
+    bypassLabel: "Without VPN",
+    onlyLabel: "Only via VPN",
+    bypassHint: "Everything goes through VPN; selected items below connect directly.",
+    onlyHint: "Only selected items below go through VPN; everything else connects directly.",
+    appsTab: "Apps",
+    sitesTab: "Sites",
+    searchAppsPlaceholder: "Search apps...",
+    scanningApps: "Loading apps...",
+    noAppsFound: "No apps found.",
+    customSitePlaceholder: "Add site (e.g. ozon.ru)",
+    noSitesAdded: "Pick a preset above or type any site.",
+    selectedCount: (count) => `${count} selected`,
+    noneSelected: "No rules active",
     applying: "Applying...",
   },
   settings: {
@@ -300,6 +297,7 @@ const RU: Translations = {
   common: {
     addServer: "Добавить сервер",
     close: "Закрыть",
+    done: "Готово",
     cancel: "Отмена",
     add: "Добавить",
     added: "Добавлено",
@@ -393,22 +391,19 @@ const RU: Translations = {
   },
   split: {
     title: "Раздельное туннелирование",
-    subtitle: "Выберите приложения и домены, которые пойдут в обход VPN или только через VPN.",
-    bypassSelected: "В обход VPN",
-    onlySelected: "Только через VPN",
-    perAppTun: "TUN для приложений",
-    tunHint:
-      "Режим TUN направляет выбранные приложения через sing-box в Xray и запрашивает пароль администратора при подключении.",
-    appsTab: (count) => `Приложения (${count})`,
-    domainsTab: (count) => `Домены (${count})`,
-    filterAppsPlaceholder: "Поиск программ (Discord, Telegram, Chrome)...",
-    scanningApps: "Поиск программ...",
-    noAppsFound: "Подходящих программ не найдено.",
-    customAppPlaceholder: "Процесс или путь (discord.exe или /Applications/App.app)",
-    customDomainPlaceholder: "Домен или зона (ru, ozon.ru, openai.com)",
-    noDomainRules: "Правил для доменов пока нет.",
-    reconnectNotice: "Переподключите VPN, чтобы применить изменения.",
-    applyReconnect: "Применить и переподключить",
+    bypassLabel: "Без VPN",
+    onlyLabel: "Только через VPN",
+    bypassHint: "Всё работает через VPN, а выбранные ниже — напрямую.",
+    onlyHint: "Через VPN работают только выбранные ниже, всё остальное — напрямую.",
+    appsTab: "Приложения",
+    sitesTab: "Сайты",
+    searchAppsPlaceholder: "Поиск приложения...",
+    scanningApps: "Загрузка списка...",
+    noAppsFound: "Ничего не найдено.",
+    customSitePlaceholder: "Добавить сайт (например, ozon.ru)",
+    noSitesAdded: "Выберите сайт выше или введите свой.",
+    selectedCount: (count) => `Выбрано: ${count}`,
+    noneSelected: "Правила не выбраны",
     applying: "Применение...",
   },
   settings: {

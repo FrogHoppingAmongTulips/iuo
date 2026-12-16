@@ -147,18 +147,44 @@ fn parse_plist_string_value(xml: &str, key: &str) -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
+const ALLOWED_SYSTEM_APPS: &[&str] = &[
+    "App Store",
+    "Calendar",
+    "FaceTime",
+    "Mail",
+    "Maps",
+    "Messages",
+    "Music",
+    "News",
+    "Notes",
+    "Photos",
+    "Podcasts",
+    "Reminders",
+    "Safari",
+    "TV",
+    "Weather",
+];
+
+#[cfg(target_os = "macos")]
 fn scan_platform_apps() -> Vec<InstalledApp> {
     let mut found: BTreeMap<String, String> = BTreeMap::new();
-    let mut roots = vec![
-        std::path::PathBuf::from("/Applications"),
-        std::path::PathBuf::from("/System/Applications"),
-    ];
+    let mut user_roots = vec![std::path::PathBuf::from("/Applications")];
     if let Ok(home) = std::env::var("HOME") {
-        roots.push(std::path::PathBuf::from(home).join("Applications"));
+        user_roots.push(std::path::PathBuf::from(home).join("Applications"));
     }
 
-    for root in roots {
+    for root in user_roots {
         scan_macos_dir(&root, 0, &mut found);
+    }
+
+    let sys_root = Path::new("/System/Applications");
+    for allowed in ALLOWED_SYSTEM_APPS {
+        let candidate = sys_root.join(format!("{allowed}.app"));
+        if candidate.is_dir() {
+            found
+                .entry((*allowed).to_string())
+                .or_insert_with(|| candidate.to_string_lossy().to_string());
+        }
     }
 
     found
@@ -176,7 +202,7 @@ fn scan_platform_apps() -> Vec<InstalledApp> {
 
 #[cfg(target_os = "macos")]
 fn scan_macos_dir(dir: &Path, depth: u8, found: &mut BTreeMap<String, String>) {
-    if depth > 2 {
+    if depth > 1 {
         return;
     }
     let Ok(entries) = fs::read_dir(dir) else {
@@ -196,7 +222,10 @@ fn scan_macos_dir(dir: &Path, depth: u8, found: &mut BTreeMap<String, String>) {
                     .entry(stem.to_string())
                     .or_insert_with(|| path.to_string_lossy().to_string());
             }
-        } else if depth < 1 && !file_name.starts_with('.') {
+        } else if depth < 1
+            && !file_name.starts_with('.')
+            && !file_name.eq_ignore_ascii_case("Utilities")
+        {
             scan_macos_dir(&path, depth + 1, found);
         }
     }
