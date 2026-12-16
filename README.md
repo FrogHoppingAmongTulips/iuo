@@ -1,32 +1,40 @@
 # tgvpn
 
-Лёгкий Telegram-бот на Rust для управления VPS по SSH в логике Termius, выборочной установки протоколов Xray-core (VLESS REALITY Vision, VLESS REALITY XHTTP, Hysteria 2) и быстрой выдачи клиентских ссылок и QR-кодов.
+Лёгкий Telegram-бот и Telegram Mini App на Rust для управления VPS по SSH в логике Termius, выборочной установки протоколов Xray-core (VLESS REALITY Vision, VLESS REALITY XHTTP, Hysteria 2) и быстрой выдачи клиентских ссылок и QR-кодов.
 
 ## Требования
 - Rust (stable toolchain, `cargo` и `rustc`)
-- Токен бота из `@BotFather` (для отправки ключей в чужие чаты включите Inline Mode командой `/setinline`)
-- Ваш числовой `ADMIN_TELEGRAM_ID`
+- Node.js 20+ (для сборки фронтенда `web/`)
+- `cloudflared` (для локального HTTPS-туннеля Mini App) или собственный домен с HTTPS на VPS
+- Токен бота из `@BotFather` (включите Inline Mode командой `/setinline`) и ваш `ADMIN_TELEGRAM_ID`
 - Удалённый Linux VPS (Ubuntu/Debian) с SSH-доступом
 
 ## Быстрая настройка (одна команда)
 ```bash
-cp .env.example .env && openssl rand -hex 32
+cp .env.example .env && openssl rand -hex 32 && (cd web && npm install && npm run build)
 ```
 Запишите `BOT_TOKEN`, `ADMIN_TELEGRAM_ID` и сгенерированный `MASTER_KEY` в `.env`.
 
-## Запуск (одна команда)
+## Локальный запуск с Mini App
+1. В первом окне терминала поднимите бесплатный HTTPS-туннель:
 ```bash
-cargo run --release
+cloudflared tunnel --url http://127.0.0.1:8080
 ```
+2. Скопируйте выданный адрес `https://....trycloudflare.com` в строку `WEBAPP_URL=` файла `.env`.
+3. Во втором окне терминала запустите `tgvpn`:
+```bash
+export PATH="$HOME/.cargo/bin:$PATH" && cargo run --release
+```
+4. В Telegram откройте бота, отправьте `/start` и нажмите **«Открыть приложение»** (или кнопку меню **«Панель»**).
 
-## Примеры использования
-- `/start` — открыть последний активный сервер и экран или меню выбора серверов.
-- «Добавить сервер» — ввести `IP:порт`, пользователя и пароль (сообщение с паролем сразу удаляется из чата, бот устанавливает SSH-ключ `Ed25519`).
-- «Протоколы» — выборочно установить и включить на сервере VLESS REALITY Vision, VLESS REALITY XHTTP и/или Hysteria 2.
-- «Клиенты» — добавить клиента, показать крупный QR-код на экране или отправить ключи в другой чат через `@имя_бота`.
-- «Сервер» — посмотреть CPU, RAM, диск, сеть, uptime, проверить порты и перезапустить Xray.
+## Основные возможности
+- Подключение VPS по SSH прямо внутри Mini App (пароль используется один раз для установки ключа `Ed25519` и не сохраняется).
+- Переключатель серверов и сохранение последнего открытого экрана (логика Termius).
+- Сводка сервера (CPU, RAM, диск, сеть, uptime, статус Xray), проверка открытых портов и перезапуск Xray.
+- Выборочная установка и переключение протоколов: **VLESS REALITY Vision**, **VLESS REALITY XHTTP**, **Hysteria 2**.
+- Клиенты с полноэкранным QR-кодом, копированием ссылок и отправкой ключей в чужие чаты через Inline Mode (`@имя_бота`).
 
 ## Проверка и тесты
 ```bash
-cargo clippy --all-targets -- -D warnings && cargo test
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && (cd web && npm run build)
 ```
