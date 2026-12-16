@@ -31,37 +31,48 @@ async function callCommand<T>(command: string, args?: Record<string, unknown>): 
   }
 }
 
-function isDevPreview(): boolean {
+function getPreviewMode(): string | null {
   if (!import.meta.env.DEV) {
-    return false;
+    return null;
   }
-  return new URLSearchParams(window.location.search).has("preview");
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has("preview")) {
+    return null;
+  }
+  return params.get("preview") ?? "1";
+}
+
+function isDevPreview(): boolean {
+  return getPreviewMode() !== null;
 }
 
 function createPreviewApi() {
   let nextServerId = 3;
   let nextClientId = 3;
-  let activeServerId: number | null = 1;
+  const startHero = getPreviewMode() === "hero";
+  let activeServerId: number | null = startHero ? null : 1;
   let activeScreen = "dashboard";
 
-  const servers: ServerItem[] = [
-    {
-      id: 1,
-      name: "DE-1",
-      host: "198.51.100.42",
-      port: 22,
-      username: "root",
-      host_fingerprint: "SHA256:demo1",
-    },
-    {
-      id: 2,
-      name: "FI-2",
-      host: "203.0.113.18",
-      port: 22,
-      username: "root",
-      host_fingerprint: "SHA256:demo2",
-    },
-  ];
+  const servers: ServerItem[] = startHero
+    ? []
+    : [
+        {
+          id: 1,
+          name: "DE-1",
+          host: "198.51.100.42",
+          port: 22,
+          username: "root",
+          host_fingerprint: "SHA256:demo1",
+        },
+        {
+          id: 2,
+          name: "FI-2",
+          host: "203.0.113.18",
+          port: 22,
+          username: "root",
+          host_fingerprint: "SHA256:demo2",
+        },
+      ];
 
   const protocolsByServer: Record<number, ProtocolItem[]> = {
     1: [
