@@ -4042,6 +4042,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "tgvpn"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm 0.10.3",
+ "base64 0.22.1",
+ "dotenvy",
+ "hex",
+ "image",
+ "qrcode",
+ "rand 0.8.8",
+ "rcgen",
+ "russh",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "ssh-key 0.6.7",
+ "teloxide",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "urlencoding",
+ "uuid",
+]
+
+[[package]]
 name = "thiserror"
 version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4429,33 +4456,6 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
-
-[[package]]
-name = "vps-vpn-bot"
-version = "0.1.0"
-dependencies = [
- "aes-gcm 0.10.3",
- "base64 0.22.1",
- "dotenvy",
- "hex",
- "image",
- "qrcode",
- "rand 0.8.8",
- "rcgen",
- "russh",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sqlx",
- "ssh-key 0.6.7",
- "teloxide",
- "thiserror",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "urlencoding",
- "uuid",
-]
 
 [[package]]
 name = "want"

@@ -1,4 +1,4 @@
-# VPS VPN Bot
+# tgvpn
 
 Лёгкий Telegram-бот на Rust для управления VPS по SSH в логике Termius, выборочной установки протоколов Xray-core (VLESS REALITY Vision, VLESS REALITY XHTTP, Hysteria 2) и быстрой выдачи клиентских ссылок и QR-кодов.
 

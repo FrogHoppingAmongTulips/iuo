@@ -2,7 +2,7 @@
 
 ## Структура каталогов
 ```text
-vps-vpn-bot/
+tgvpn/
 ├── Cargo.toml
 ├── .env.example
 ├── .gitignore

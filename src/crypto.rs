@@ -127,9 +127,9 @@ mod tests {
 
     #[test]
     fn generates_valid_ed25519_keypair() {
-        let pair = Crypto::generate_ed25519_keypair("vps-vpn-bot").unwrap();
+        let pair = Crypto::generate_ed25519_keypair("tgvpn").unwrap();
         assert!(pair.private_openssh.contains("BEGIN OPENSSH PRIVATE KEY"));
         assert!(pair.public_openssh.starts_with("ssh-ed25519 "));
-        assert!(pair.public_openssh.ends_with("vps-vpn-bot"));
+        assert!(pair.public_openssh.ends_with("tgvpn"));
     }
 }

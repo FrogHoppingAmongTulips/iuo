@@ -53,7 +53,7 @@ impl AppConfig {
         let database_url = lookup("DATABASE_URL")
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| "sqlite://vps_vpn_bot.db?mode=rwc".to_string());
+            .unwrap_or_else(|| "sqlite://tgvpn.db?mode=rwc".to_string());
 
         Ok(Self {
             bot_token,

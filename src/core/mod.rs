@@ -104,7 +104,7 @@ impl AppCore {
             expected_fingerprint: None,
         };
 
-        let keypair = Crypto::generate_ed25519_keypair("vps-vpn-bot")?;
+        let keypair = Crypto::generate_ed25519_keypair("tgvpn")?;
         let session =
             SshSession::connect_with_password(&target, password, DEFAULT_CONNECT_TIMEOUT).await?;
         let fingerprint = session.host_fingerprint().to_string();
