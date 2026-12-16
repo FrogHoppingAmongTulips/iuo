@@ -1,40 +1,35 @@
 # tgvpn
 
-Лёгкий Telegram-бот и Telegram Mini App на Rust для управления VPS по SSH в логике Termius, выборочной установки протоколов Xray-core (VLESS REALITY Vision, VLESS REALITY XHTTP, Hysteria 2) и быстрой выдачи клиентских ссылок и QR-кодов.
+Telegram-бот и Telegram Mini App на базе **Telegram Serverless (`tgcloud`)** и лёгкого **Rust-агента (`tgvpn-agent`)** для управления VPN VPS (Xray-core: VLESS REALITY Vision, VLESS REALITY XHTTP, Hysteria 2), мониторинга, проверки портов и быстрой выдачи клиентских ссылок и QR-кодов — без отдельного сервера под бота и без `cloudflared`.
 
 ## Требования
-- Rust (stable toolchain, `cargo` и `rustc`)
-- Node.js 20+ (для сборки фронтенда `web/`)
-- `cloudflared` (для локального HTTPS-туннеля Mini App) или собственный домен с HTTPS на VPS
-- Токен бота из `@BotFather` (включите Inline Mode командой `/setinline`) и ваш `ADMIN_TELEGRAM_ID`
-- Удалённый Linux VPS (Ubuntu/Debian) с SSH-доступом
+- Node.js 20+ (`npx @tgcloud/cli` для деплоя в облако Telegram и сборки `web/dist`)
+- Rust (stable toolchain — для сборки `tgvpn-agent` под Linux VPS)
+- Бот в `@BotFather` с включёнными **Serverless** (`CLI Access` -> токен) и **Inline Mode** (`/setinline`)
+- Целевой Linux VPS (Ubuntu/Debian) с правами `root` для установки `tgvpn-agent`
 
-## Быстрая настройка (одна команда)
+## Деплой бота и Mini App на сервера Telegram (3 команды)
+1. В `@BotFather` откройте своего бота -> **Serverless** -> **Enable** -> **CLI Access** и скопируйте CLI-токен.
+2. Соберите Mini App, авторизуйте CLI и отправьте проект в облако Telegram:
 ```bash
-cp .env.example .env && openssl rand -hex 32 && (cd web && npm install && npm run build)
+cd /Users/a110110/Documents/tgvpn
+(cd web && npm install && npm run build)
+npx @tgcloud/cli login
+npx @tgcloud/cli push && npx @tgcloud/cli migrate
 ```
-Запишите `BOT_TOKEN`, `ADMIN_TELEGRAM_ID` и сгенерированный `MASTER_KEY` в `.env`.
+3. Команда `push` выведет постоянный HTTPS-адрес вида `https://app<id>.tgcloud.ai/`. Укажите его кнопкой меню в `@BotFather` (или откройте Mini App один раз — бот сам сохранит адрес и привяжет кнопку меню «Панель»).
+4. Первый аккаунт Telegram, отправивший `/start` или открывший Mini App, автоматически закрепляется владельцем бота (`admin_id` в `kv`); все остальные пользователи блокируются.
 
-## Локальный запуск с Mini App
-1. В первом окне терминала поднимите бесплатный HTTPS-туннель:
+## Установка Rust-агента `tgvpn-agent` на VPN VPS
+Соберите агент на целевом Linux VPS (или через кросс-компиляцию для `x86_64-unknown-linux-gnu`):
 ```bash
-cloudflared tunnel --url http://127.0.0.1:8080
+cargo build --release --bin tgvpn-agent
+sudo bash deploy/install-agent.sh ./target/release/tgvpn-agent
 ```
-2. Скопируйте выданный адрес `https://....trycloudflare.com` в строку `WEBAPP_URL=` файла `.env`.
-3. Во втором окне терминала запустите `tgvpn`:
-```bash
-export PATH="$HOME/.cargo/bin:$PATH" && cargo run --release
-```
-4. В Telegram откройте бота, отправьте `/start` и нажмите **«Открыть приложение»** (или кнопку меню **«Панель»**).
-
-## Основные возможности
-- Подключение VPS по SSH прямо внутри Mini App (пароль используется один раз для установки ключа `Ed25519` и не сохраняется).
-- Переключатель серверов и сохранение последнего открытого экрана (логика Termius).
-- Сводка сервера (CPU, RAM, диск, сеть, uptime, статус Xray), проверка открытых портов и перезапуск Xray.
-- Выборочная установка и переключение протоколов: **VLESS REALITY Vision**, **VLESS REALITY XHTTP**, **Hysteria 2**.
-- Клиенты с полноэкранным QR-кодом, копированием ссылок и отправкой ключей в чужие чаты через Inline Mode (`@имя_бота`).
+Установщик настроит `systemd`-сервис на порту `9443` и создаст случайный токен в `/etc/tgvpn-agent/agent.token`. Прочитайте токен командой `sudo cat /etc/tgvpn-agent/agent.token` и добавьте сервер прямо в Mini App.
 
 ## Проверка и тесты
 ```bash
+export PATH="$HOME/.cargo/bin:$PATH"
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test && (cd web && npm run build)
 ```

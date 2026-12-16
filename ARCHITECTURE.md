@@ -4,34 +4,63 @@
 ```text
 tgvpn/
 ├── Cargo.toml
+├── tgcloud.jsonc
 ├── .env.example
 ├── .gitignore
 ├── README.md
 ├── ARCHITECTURE.md
 ├── AGENT_RULES.md
 ├── CHANGELOG.md
+├── deploy/
+│   └── install-agent.sh
 ├── migrations/
 │   └── 0001_init.sql
+├── tgcloud/
+│   ├── schema.js
+│   ├── lib/
+│   │   ├── auth.js
+│   │   └── agent.js
+│   ├── handlers/
+│   │   ├── message.js
+│   │   └── inline_query.js
+│   └── endpoints/
+│       ├── bootstrap.js
+│       ├── saveUiState.js
+│       ├── addServer.js
+│       ├── deleteServer.js
+│       ├── serverSummary.js
+│       ├── serverPorts.js
+│       ├── restartXray.js
+│       ├── listProtocols.js
+│       ├── toggleProtocol.js
+│       ├── listClients.js
+│       ├── createClient.js
+│       ├── deleteClient.js
+│       └── clientLinks.js
 ├── src/
 │   ├── main.rs
-│   ├── config.rs
-│   ├── crypto.rs
-│   ├── db/
+│   ├── bin/
+│   │   └── tgvpn-agent.rs
+│   ├── agent/
 │   │   └── mod.rs
-│   ├── ssh/
-│   │   └── mod.rs
+│   ├── api/
+│   │   ├── mod.rs
+│   │   └── auth.rs
+│   ├── bot/
+│   │   ├── mod.rs
+│   │   ├── handlers.rs
+│   │   └── inline.rs
 │   ├── core/
 │   │   ├── mod.rs
 │   │   ├── monitor.rs
 │   │   ├── xray.rs
 │   │   └── links.rs
-│   ├── api/
-│   │   ├── mod.rs
-│   │   └── auth.rs
-│   └── bot/
-│       ├── mod.rs
-│       ├── handlers.rs
-│       └── inline.rs
+│   ├── config.rs
+│   ├── crypto.rs
+│   ├── db/
+│   │   └── mod.rs
+│   └── ssh/
+│       └── mod.rs
 └── web/
     ├── package.json
     ├── vite.config.ts
@@ -49,25 +78,20 @@ tgvpn/
             └── QrModal.tsx
 ```
 
-## Слои и ответственность
-- `config` — загрузка и валидация `.env` (`BOT_TOKEN`, `ADMIN_TELEGRAM_ID`, `MASTER_KEY`, `DATABASE_URL`, `API_BIND`, `WEBAPP_URL`).
-- `crypto` — шифрование секретов серверов (`AES-256-GCM`) и генерация SSH-ключей `Ed25519`.
-- `db` — SQLite-хранилище серверов, протоколов, клиентов и последнего открытого экрана (`ui_state`).
-- `ssh` — асинхронный SSH-клиент (`russh`): авторизация по паролю/ключу, автоустановка публичного ключа в `authorized_keys`, выполнение команд с таймаутом и атомарная запись файлов.
-- `core` — бизнес-логика, полностью изолированная от интерфейсов:
-  - `monitor` — сбор метрик CPU, RAM, диска, сети, uptime, проверка портов (`ss -tulnp`), статус и рестарт `xray`.
-  - `xray` — детект и on-demand установка `Xray-core` (`v26.3.27+`), генерация ключей REALITY и самоподписанного TLS-сертификата для Hysteria 2, сборка `config.json` и проверка через `xray run -test`.
-  - `links` — формирование URI (`vless://`, `hysteria2://`) и генерация PNG QR-кодов в памяти.
-- `api` — встроенный `axum` HTTP-сервер: проверка подписи Telegram `initData` (`HMAC-SHA256` + `ADMIN_TELEGRAM_ID`), REST API поверх `AppCore` и раздача собранного фронтенда `web/dist`.
-- `bot` — интерфейс Telegram (`teloxide`): кнопка запуска Mini App (`MenuButtonWebApp` + inline-кнопка), текстовые экраны управления и inline-отправка ключей.
-- `web` — Telegram Mini App на React, TypeScript, Vite и Tailwind CSS.
+## Поток данных (Telegram Serverless + Rust-агент)
+```text
+Telegram App (Mini App / @syilo_bot)
+        │  Telegram.WebApp.Serverless.call / InlineQuery
+        ▼
+Telegram Serverless (tgcloud)
+  ├── Static Mini App (web/dist -> https://app<id>.tgcloud.ai/)
+  ├── Cloud SQLite (servers, ui_state, cached_links) + kv (admin_id, mini_app_url)
+  └── endpoints/*.js ── HTTP/HTTPS + Bearer token ──▶ tgvpn-agent (Rust, systemd на VPS)
+                                                           └── Xray-core (Vision / XHTTP / Hysteria 2)
+```
 
-## Контракт REST API
-Все `/api/*` маршруты (кроме `/api/health`) требуют заголовок `X-Telegram-Init-Data` с валидной подписью администратора:
-- `GET /api/bootstrap` — пользователь, `ui_state` и список серверов.
-- `PUT /api/ui-state` — сохранение активного сервера и вкладки.
-- `GET /api/servers`, `POST /api/servers`, `DELETE /api/servers/{id}` — управление серверами.
-- `GET /api/servers/{id}/summary`, `GET /api/servers/{id}/ports`, `POST /api/servers/{id}/restart` — мониторинг, порты и перезапуск Xray.
-- `GET /api/servers/{id}/protocols`, `POST /api/servers/{id}/protocols/{kind}/toggle` — состояние и переключение протоколов.
-- `GET /api/servers/{id}/clients`, `POST /api/servers/{id}/clients`, `DELETE /api/servers/{id}/clients/{cid}` — управление клиентами.
-- `GET /api/servers/{id}/clients/{cid}/links` — ссылки и QR-коды (PNG Data URL) клиента.
+## Слои и ответственность
+- `tgcloud/` — серверлесс-бэкенд на серверах Telegram: атомарная привязка `admin_id` в `kv`, облачная SQLite (без FK), проксирование команд к `tgvpn-agent` через `sdk/fetch`, кеш ссылок для мгновенного `inline_query`.
+- `web/` — Telegram Mini App (React + TypeScript + Vite + Tailwind + Framer Motion): вызывает `Telegram.WebApp.Serverless.call`, рендерит QR-коды в браузере, хранит выбранный сервер и вкладку в `ui_state`.
+- `src/agent/` и `src/bin/tgvpn-agent.rs` — автономный Rust-агент на целевом VPS: `Bearer`-авторизация (constant-time сравнение), локальное исполнение команд через `LocalExecutor`, шифрование ключей протоколов (`AES-256-GCM`) и управление `Xray-core` через общее ядро `src/core/`.
+- `src/core/` — переиспользуемая бизнес-логика (`monitor`, `xray`, `links`), общая для локального SSH-бота `tgvpn` и VPS-агента `tgvpn-agent`.
