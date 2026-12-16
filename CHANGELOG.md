@@ -2,6 +2,12 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [1.8.3] — 2026-12-16
+### Removed
+- Deleted unused legacy components `ServerWorkspace.tsx` and `AuraWaveCanvas.tsx`.
+- Removed unused `lucide-react` npm dependency, 9 unused translation keys, and unused `input[type="number"]` CSS rules.
+- Removed unused Rust server CPU/RAM telemetry code and legacy IPC commands (`get_server_summary`, `get_server_ports`, `toggle_server_protocol`).
+
 ## [1.8.2] — 2026-12-16
 ### Added
 - Clicking the client `Created` date in `Clients` toggles between the short creation date and the exact creation time (`HH:MM:SS`).

@@ -30,7 +30,6 @@ iuo/
 │   ├── i18n/
 │   │   └── translations.ts
 │   └── components/
-│       ├── AuraWaveCanvas.tsx
 │       ├── ClientsView.tsx
 │       ├── ConfirmModal.tsx
 │       ├── ConnectSheet.tsx

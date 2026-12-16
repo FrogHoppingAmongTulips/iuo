@@ -26,12 +26,6 @@ impl From<ProtocolStatusView> for ProtocolDto {
     }
 }
 
-#[derive(Serialize)]
-pub struct ToggleProtocolResponse {
-    pub enabled: bool,
-    pub protocols: Vec<ProtocolDto>,
-}
-
 #[tauri::command]
 pub async fn list_server_protocols(
     core: State<'_, AppCore>,
@@ -45,23 +39,6 @@ pub async fn list_server_protocols(
         .map(ProtocolDto::from)
         .collect();
     Ok(protocols)
-}
-
-#[tauri::command]
-pub async fn toggle_server_protocol(
-    core: State<'_, AppCore>,
-    server_id: i64,
-    kind: String,
-) -> Result<ToggleProtocolResponse, AppError> {
-    let parsed = ProtocolKind::parse(&kind).ok_or_else(|| AppError::from("Unknown protocol"))?;
-    let enabled = core.toggle_protocol(server_id, parsed).await?;
-    let protocols = core
-        .list_server_protocols(server_id)
-        .await?
-        .into_iter()
-        .map(ProtocolDto::from)
-        .collect();
-    Ok(ToggleProtocolResponse { enabled, protocols })
 }
 
 #[tauri::command]

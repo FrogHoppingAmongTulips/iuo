@@ -13,7 +13,6 @@ export interface Translations {
     done: string;
     cancel: string;
     add: string;
-    added: string;
     remove: string;
     removing: string;
     delete: string;
@@ -25,11 +24,8 @@ export interface Translations {
     copyConfig: string;
     copyLink: string;
     copied: string;
-    fullscreen: string;
     on: string;
     off: string;
-    enabled: string;
-    disabled: string;
     clickToRevealIp: string;
     clickToHideIp: string;
     startupError: string;
@@ -46,7 +42,6 @@ export interface Translations {
     hide: string;
     connect: string;
     connecting: string;
-    connected: string;
     fillFields: string;
     invalidPort: string;
   };
@@ -57,9 +52,6 @@ export interface Translations {
     disconnecting: string;
     notWorking: string;
     setup: string;
-    tapToDisconnect: string;
-    tapToStop: string;
-    tunActiveTap: string;
     tunnelBrokenHint: string;
     installProtocolCta: string;
     noProtocolInstalled: string;
@@ -80,7 +72,6 @@ export interface Translations {
     trafficSpent: string;
     lastActive: string;
     noActivityYet: string;
-    created: string;
     installProtocolFirst: string;
     openProtocols: string;
     noActiveProtocols: string;
@@ -158,7 +149,6 @@ const EN: Translations = {
     done: "Done",
     cancel: "Cancel",
     add: "Add",
-    added: "Added",
     remove: "Remove",
     removing: "Removing...",
     delete: "Delete",
@@ -170,11 +160,8 @@ const EN: Translations = {
     copyConfig: "Copy config",
     copyLink: "Copy link",
     copied: "Copied",
-    fullscreen: "Fullscreen",
     on: "On",
     off: "Off",
-    enabled: "Enabled",
-    disabled: "Disabled",
     clickToRevealIp: "Click to reveal IP",
     clickToHideIp: "Click to hide IP",
     startupError: "Startup error",
@@ -191,7 +178,6 @@ const EN: Translations = {
     hide: "hide",
     connect: "Connect",
     connecting: "Connecting...",
-    connected: "Connected",
     fillFields: "Fill in name, IP, username, and password.",
     invalidPort: "Port must be between 1 and 65535.",
   },
@@ -202,9 +188,6 @@ const EN: Translations = {
     disconnecting: "Disconnecting",
     notWorking: "Not working",
     setup: "Setup",
-    tapToDisconnect: "Tap to disconnect",
-    tapToStop: "Tap to stop",
-    tunActiveTap: "TUN active · Tap to stop",
     tunnelBrokenHint: "No traffic through VPN — check server firewall/port or switch protocol.",
     installProtocolCta: "Install a protocol",
     noProtocolInstalled: "No protocol",
@@ -225,7 +208,6 @@ const EN: Translations = {
     trafficSpent: "Traffic spent",
     lastActive: "Last active",
     noActivityYet: "No activity yet",
-    created: "Created",
     installProtocolFirst: "Install a protocol first to generate access keys.",
     openProtocols: "Open Servers",
     noActiveProtocols: "No active protocols on this server.",
@@ -311,7 +293,6 @@ const RU: Translations = {
     done: "Готово",
     cancel: "Отмена",
     add: "Добавить",
-    added: "Добавлено",
     remove: "Удалить",
     removing: "Удаление...",
     delete: "Удалить",
@@ -323,11 +304,8 @@ const RU: Translations = {
     copyConfig: "Копировать конфиг",
     copyLink: "Копировать ссылку",
     copied: "Скопировано",
-    fullscreen: "На весь экран",
     on: "Вкл",
     off: "Выкл",
-    enabled: "Включено",
-    disabled: "Выключено",
     clickToRevealIp: "Нажмите, чтобы показать IP",
     clickToHideIp: "Нажмите, чтобы скрыть IP",
     startupError: "Ошибка запуска",
@@ -344,7 +322,6 @@ const RU: Translations = {
     hide: "скрыть",
     connect: "Подключить",
     connecting: "Подключение...",
-    connected: "Подключено",
     fillFields: "Заполните название, IP, пользователя и пароль.",
     invalidPort: "Порт должен быть от 1 до 65535.",
   },
@@ -355,9 +332,6 @@ const RU: Translations = {
     disconnecting: "Отключение",
     notWorking: "Не работает",
     setup: "Настроить",
-    tapToDisconnect: "Нажмите, чтобы отключить",
-    tapToStop: "Нажмите, чтобы остановить",
-    tunActiveTap: "TUN активен · Нажмите, чтобы остановить",
     tunnelBrokenHint:
       "Трафик не проходит через VPN — проверьте порт/фаервол сервера или смените протокол.",
     installProtocolCta: "Установить протокол",
@@ -379,7 +353,6 @@ const RU: Translations = {
     trafficSpent: "Потрачено трафика",
     lastActive: "Последняя активность",
     noActivityYet: "Активности пока не было",
-    created: "Создан",
     installProtocolFirst: "Сначала установите протокол во вкладке «Серверы».",
     openProtocols: "Открыть серверы",
     noActiveProtocols: "На сервере нет активных протоколов.",

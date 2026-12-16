@@ -7,8 +7,8 @@ pub mod xray;
 
 use crate::core::links::{ClientLink, WireGuardClientData, build_client_links};
 use crate::core::monitor::{
-    ListeningPort, MonitorError, ServerMetrics, ServiceStatus, collect_metrics,
-    find_port_conflicts, format_bytes, list_listening_ports, restart_xray,
+    ListeningPort, MonitorError, ServiceStatus, find_port_conflicts, format_bytes,
+    list_listening_ports, restart_xray,
 };
 use crate::core::singbox::SplitMode;
 use crate::core::vpn::SplitTunnelSettings;
@@ -68,14 +68,6 @@ pub struct ProtocolStatusView {
     pub kind: ProtocolKind,
     pub enabled: bool,
     pub port: u16,
-}
-
-#[derive(Debug, Clone)]
-pub struct ServerSummary {
-    pub server: ServerRecord,
-    pub metrics: ServerMetrics,
-    pub active_protocols: usize,
-    pub clients_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -235,63 +227,12 @@ impl AppCore {
         Ok(views)
     }
 
-    pub async fn collect_server_summary(&self, server_id: i64) -> Result<ServerSummary, CoreError> {
-        let server = self.get_server(server_id).await?;
-        let session = self.connect_server(&server).await?;
-        let metrics = collect_metrics(&session).await?;
-        let _ = session.close().await;
-
-        let active_protocols = self
-            .db
-            .list_protocols(server_id)
-            .await?
-            .into_iter()
-            .filter(|p| p.enabled != 0)
-            .count();
-        let clients_count = self.db.list_clients(server_id).await?.len();
-
-        Ok(ServerSummary {
-            server,
-            metrics,
-            active_protocols,
-            clients_count,
-        })
-    }
-
-    pub async fn check_server_ports(
-        &self,
-        server_id: i64,
-    ) -> Result<(ServerRecord, Vec<ListeningPort>, Vec<ProtocolStatusView>), CoreError> {
-        let server = self.get_server(server_id).await?;
-        let session = self.connect_server(&server).await?;
-        let ports = list_listening_ports(&session).await?;
-        let _ = session.close().await;
-        let protocols = self.list_server_protocols(server_id).await?;
-        Ok((server, ports, protocols))
-    }
-
     pub async fn restart_server_xray(&self, server_id: i64) -> Result<ServiceStatus, CoreError> {
         let server = self.get_server(server_id).await?;
         let session = self.connect_server(&server).await?;
         let status = restart_xray(&session).await?;
         let _ = session.close().await;
         Ok(status)
-    }
-
-    pub async fn toggle_protocol(
-        &self,
-        server_id: i64,
-        kind: ProtocolKind,
-    ) -> Result<bool, CoreError> {
-        let existing = self.db.get_protocol(server_id, kind.as_str()).await?;
-        let enable_now = existing.as_ref().map(|r| r.enabled == 0).unwrap_or(true);
-        if enable_now {
-            self.install_protocol(server_id, kind).await?;
-            Ok(true)
-        } else {
-            self.remove_protocol(server_id, kind).await?;
-            Ok(false)
-        }
     }
 
     pub async fn install_protocol(
