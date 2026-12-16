@@ -47,7 +47,10 @@ pub async fn handle_inline_query(
             let content = InputMessageContentText::new(body).parse_mode(ParseMode::Html);
             let article = InlineQueryResultArticle::new(
                 format!("all-{}-{}", entry.server.id, entry.client.id),
-                format!("Все протоколы — {} ({})", entry.client.name, entry.server.name),
+                format!(
+                    "Все протоколы — {} ({})",
+                    entry.client.name, entry.server.name
+                ),
                 InputMessageContent::Text(content),
             )
             .description(format!("Протоколов: {}", entry.links.len()));

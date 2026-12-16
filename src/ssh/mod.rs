@@ -320,7 +320,10 @@ mod tests {
 
     #[test]
     fn quotes_shell_special_characters() {
-        assert_eq!(shell_quote("/etc/xray/config.json"), "'/etc/xray/config.json'");
+        assert_eq!(
+            shell_quote("/etc/xray/config.json"),
+            "'/etc/xray/config.json'"
+        );
         assert_eq!(shell_quote("a'b; rm -rf /"), "'a'\"'\"'b; rm -rf /'");
     }
 
@@ -349,10 +352,11 @@ mod tests {
             username: "root".into(),
             expected_fingerprint: None,
         };
-        let err = SshSession::connect_with_private_key(&target, "not-a-key", Duration::from_secs(2))
-            .await
-            .err()
-            .unwrap();
+        let err =
+            SshSession::connect_with_private_key(&target, "not-a-key", Duration::from_secs(2))
+                .await
+                .err()
+                .unwrap();
         assert!(matches!(err, SshError::InvalidKey(_)));
     }
 

@@ -29,9 +29,9 @@ impl AppConfig {
     {
         let bot_token = required_non_empty(&lookup, "BOT_TOKEN")?;
         let admin_raw = required_non_empty(&lookup, "ADMIN_TELEGRAM_ID")?;
-        let admin_telegram_id = admin_raw
-            .parse::<i64>()
-            .map_err(|_| ConfigError::Invalid("ADMIN_TELEGRAM_ID", "ожидается целое число".into()))?;
+        let admin_telegram_id = admin_raw.parse::<i64>().map_err(|_| {
+            ConfigError::Invalid("ADMIN_TELEGRAM_ID", "ожидается целое число".into())
+        })?;
         if admin_telegram_id <= 0 {
             return Err(ConfigError::Invalid(
                 "ADMIN_TELEGRAM_ID",
@@ -40,8 +40,9 @@ impl AppConfig {
         }
 
         let master_hex = required_non_empty(&lookup, "MASTER_KEY")?;
-        let decoded = hex::decode(master_hex)
-            .map_err(|_| ConfigError::Invalid("MASTER_KEY", "ожидается корректная hex-строка".into()))?;
+        let decoded = hex::decode(master_hex).map_err(|_| {
+            ConfigError::Invalid("MASTER_KEY", "ожидается корректная hex-строка".into())
+        })?;
         let master_key: [u8; 32] = decoded.try_into().map_err(|_| {
             ConfigError::Invalid(
                 "MASTER_KEY",
@@ -70,7 +71,10 @@ where
     let value = lookup(key).ok_or(ConfigError::Missing(key))?;
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        return Err(ConfigError::Invalid(key, "значение не может быть пустым".into()));
+        return Err(ConfigError::Invalid(
+            key,
+            "значение не может быть пустым".into(),
+        ));
     }
     Ok(trimmed.to_string())
 }

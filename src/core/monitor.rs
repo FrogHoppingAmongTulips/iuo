@@ -114,9 +114,7 @@ pub async fn list_listening_ports<E: RemoteExecutor>(
     Ok(parse_ss_output(&output.stdout))
 }
 
-pub async fn restart_xray<E: RemoteExecutor>(
-    executor: &E,
-) -> Result<ServiceStatus, MonitorError> {
+pub async fn restart_xray<E: RemoteExecutor>(executor: &E) -> Result<ServiceStatus, MonitorError> {
     let check_cmd = format!(
         "XRAY_BIN=$(command -v xray || echo /usr/local/bin/xray); if [ ! -x \"$XRAY_BIN\" ]; then echo '__NOT_INSTALLED__'; exit 0; fi; if [ -f {XRAY_CONFIG_PATH} ]; then \"$XRAY_BIN\" run -test -config {XRAY_CONFIG_PATH}; fi"
     );
@@ -193,8 +191,14 @@ pub fn parse_metrics_output(raw: &str) -> Result<ServerMetrics, MonitorError> {
     let (disk_total_gb, disk_used_gb, disk_usage_percent) = extract_section(raw, "__DISK__")
         .map(|line| {
             let mut parts = line.split_whitespace();
-            let total_kb = parts.next().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
-            let used_kb = parts.next().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+            let total_kb = parts
+                .next()
+                .and_then(|v| v.parse::<f64>().ok())
+                .unwrap_or(0.0);
+            let used_kb = parts
+                .next()
+                .and_then(|v| v.parse::<f64>().ok())
+                .unwrap_or(0.0);
             let pct = parts
                 .next()
                 .and_then(|v| v.trim_end_matches('%').parse::<u8>().ok())
@@ -273,7 +277,11 @@ pub fn parse_ss_output(raw: &str) -> Vec<ListeningPort> {
             ports.push(entry);
         }
     }
-    ports.sort_by(|a, b| a.port.cmp(&b.port).then_with(|| a.protocol.cmp(&b.protocol)));
+    ports.sort_by(|a, b| {
+        a.port
+            .cmp(&b.port)
+            .then_with(|| a.protocol.cmp(&b.protocol))
+    });
     ports
 }
 
@@ -518,7 +526,10 @@ Xray 26.5.1 (Xray, Penetrates Everything.)
 
     #[test]
     fn rejects_empty_metrics_output() {
-        assert!(matches!(parse_metrics_output("   "), Err(MonitorError::Parse(_))));
+        assert!(matches!(
+            parse_metrics_output("   "),
+            Err(MonitorError::Parse(_))
+        ));
     }
 
     #[test]

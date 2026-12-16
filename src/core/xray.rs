@@ -473,7 +473,10 @@ pub fn version_supports_hysteria2(version_line: &str) -> Option<bool> {
     let mut parts = token.split('.');
     let major = parts.next()?.parse::<u32>().ok()?;
     let minor = parts.next()?.parse::<u32>().ok()?;
-    let patch = parts.next().and_then(|p| p.parse::<u32>().ok()).unwrap_or(0);
+    let patch = parts
+        .next()
+        .and_then(|p| p.parse::<u32>().ok())
+        .unwrap_or(0);
     Some((major, minor, patch) >= (26, 3, 27))
 }
 
@@ -572,10 +575,16 @@ mod tests {
         let parsed: Value = serde_json::from_str(&json_str).unwrap();
         let inbounds = parsed["inbounds"].as_array().unwrap();
         assert_eq!(inbounds.len(), 3);
-        assert_eq!(inbounds[0]["settings"]["clients"][0]["flow"], "xtls-rprx-vision");
+        assert_eq!(
+            inbounds[0]["settings"]["clients"][0]["flow"],
+            "xtls-rprx-vision"
+        );
         assert_eq!(inbounds[1]["settings"]["clients"][0]["flow"], "");
         assert_eq!(inbounds[1]["streamSettings"]["network"], "xhttp");
         assert_eq!(inbounds[2]["protocol"], "hysteria");
-        assert_eq!(inbounds[2]["settings"]["clients"][0]["auth"], "secret-hy2-password");
+        assert_eq!(
+            inbounds[2]["settings"]["clients"][0]["auth"],
+            "secret-hy2-password"
+        );
     }
 }

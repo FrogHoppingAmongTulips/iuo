@@ -132,10 +132,7 @@ pub async fn handle_message(bot: Bot, msg: Message, state: Arc<BotState>) -> Res
             }
 
             let status_msg = bot
-                .send_message(
-                    chat_id,
-                    "Подключаюсь по SSH и устанавливаю ключ Ed25519...",
-                )
+                .send_message(chat_id, "Подключаюсь по SSH и устанавливаю ключ Ed25519...")
                 .await?;
 
             match state
@@ -206,7 +203,10 @@ pub async fn handle_message(bot: Bot, msg: Message, state: Arc<BotState>) -> Res
                     )
                     .parse_mode(ParseMode::Html)
                     .reply_markup(InlineKeyboardMarkup::new(vec![vec![
-                        InlineKeyboardButton::callback("К клиентам", format!("cli:list:{server_id}")),
+                        InlineKeyboardButton::callback(
+                            "К клиентам",
+                            format!("cli:list:{server_id}"),
+                        ),
                     ]]))
                     .await?;
                 }
@@ -327,7 +327,8 @@ pub async fn handle_callback(
     if let Some(rest) = data.strip_prefix("proto:toggle:") {
         let mut parts = rest.splitn(2, ':');
         if let (Some(id_str), Some(proto_str)) = (parts.next(), parts.next())
-            && let (Ok(server_id), Some(kind)) = (id_str.parse::<i64>(), ProtocolKind::parse(proto_str))
+            && let (Ok(server_id), Some(kind)) =
+                (id_str.parse::<i64>(), ProtocolKind::parse(proto_str))
         {
             send_or_edit(
                 &bot,
@@ -346,7 +347,15 @@ pub async fn handle_callback(
                 Ok(false) => format!("Протокол {} отключён.", kind.title()),
                 Err(err) => format!("Ошибка: {err}"),
             };
-            render_protocols(&bot, chat_id, Some(msg_id), server_id, &state, Some(&notice)).await?;
+            render_protocols(
+                &bot,
+                chat_id,
+                Some(msg_id),
+                server_id,
+                &state,
+                Some(&notice),
+            )
+            .await?;
         }
         return Ok(());
     }
@@ -517,11 +526,8 @@ pub async fn handle_callback(
     if let Some(rest) = data.strip_prefix("cli:one:") {
         let mut parts = rest.split(':');
         if let (Some(s), Some(c), Some(p)) = (parts.next(), parts.next(), parts.next())
-            && let (Ok(server_id), Ok(client_id), Some(kind)) = (
-                s.parse::<i64>(),
-                c.parse::<i64>(),
-                ProtocolKind::parse(p),
-            )
+            && let (Ok(server_id), Ok(client_id), Some(kind)) =
+                (s.parse::<i64>(), c.parse::<i64>(), ProtocolKind::parse(p))
         {
             send_single_protocol_qr(&bot, chat_id, server_id, client_id, kind, &state).await?;
         }
@@ -574,7 +580,9 @@ pub async fn handle_callback(
             .await?;
 
             match state.core.delete_client(server_id, client_id).await {
-                Ok(_) => render_clients_list(&bot, chat_id, Some(msg_id), server_id, &state).await?,
+                Ok(_) => {
+                    render_clients_list(&bot, chat_id, Some(msg_id), server_id, &state).await?
+                }
                 Err(err) => {
                     send_or_edit(
                         &bot,
@@ -753,7 +761,11 @@ async fn render_protocols(
         let mark = if proto.enabled { "✅" } else { "⬜" };
         let transport = proto.kind.transport_proto().to_uppercase();
         rows.push(vec![InlineKeyboardButton::callback(
-            format!("{mark} {} ({transport} :{})", proto.kind.title(), proto.port),
+            format!(
+                "{mark} {} ({transport} :{})",
+                proto.kind.title(),
+                proto.port
+            ),
             format!("proto:toggle:{server_id}:{}", proto.kind.as_str()),
         )]);
     }
@@ -847,10 +859,7 @@ async fn render_client_card(
         for link in &links {
             rows.push(vec![InlineKeyboardButton::callback(
                 format!("QR + ссылка: {}", link.protocol.title()),
-                format!(
-                    "cli:one:{server_id}:{client_id}:{}",
-                    link.protocol.as_str()
-                ),
+                format!("cli:one:{server_id}:{client_id}:{}", link.protocol.as_str()),
             )]);
         }
         rows.push(vec![InlineKeyboardButton::switch_inline_query(
@@ -979,11 +988,8 @@ async fn send_qr_photo(bot: &Bot, chat_id: ChatId, label: &str, uri: &str) -> Re
                 .await?;
         }
         Err(err) => {
-            bot.send_message(
-                chat_id,
-                format!("Не удалось создать QR-код: {}", err),
-            )
-            .await?;
+            bot.send_message(chat_id, format!("Не удалось создать QR-код: {}", err))
+                .await?;
         }
     }
     Ok(())
@@ -1014,7 +1020,10 @@ async fn send_or_edit(
 }
 
 fn cancel_keyboard() -> InlineKeyboardMarkup {
-    InlineKeyboardMarkup::new(vec![vec![InlineKeyboardButton::callback("Отмена", "cancel")]])
+    InlineKeyboardMarkup::new(vec![vec![InlineKeyboardButton::callback(
+        "Отмена",
+        "cancel",
+    )]])
 }
 
 fn servers_back_keyboard() -> InlineKeyboardMarkup {
@@ -1036,10 +1045,13 @@ fn format_ports_report(
         out.push_str("\n<b>Проверка протоколов Xray:</b>\n");
         for proto in enabled {
             let listening = ports.iter().any(|item| {
-                item.port == proto.port
-                    && item.protocol.starts_with(proto.kind.transport_proto())
+                item.port == proto.port && item.protocol.starts_with(proto.kind.transport_proto())
             });
-            let state = if listening { "слушает" } else { "не слушает" };
+            let state = if listening {
+                "слушает"
+            } else {
+                "не слушает"
+            };
             out.push_str(&format!(
                 "• {} ({} :{}) — {}\n",
                 html::escape(proto.kind.title()),

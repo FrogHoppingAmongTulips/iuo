@@ -89,9 +89,7 @@ pub fn build_client_links(
             (
                 ProtocolKind::Hysteria2,
                 ProtocolSettings::Hysteria2 {
-                    sni,
-                    cert_sha256,
-                    ..
+                    sni, cert_sha256, ..
                 },
             ) => {
                 let label = format!("{server_name} | {} | Hysteria2", client.name);
@@ -121,7 +119,8 @@ pub fn render_qr_png(content: &str) -> Result<Vec<u8>, LinkError> {
     if content.trim().is_empty() {
         return Err(LinkError::QrEncode("пустая строка для QR-кода".into()));
     }
-    let code = QrCode::new(content.as_bytes()).map_err(|err| LinkError::QrEncode(err.to_string()))?;
+    let code =
+        QrCode::new(content.as_bytes()).map_err(|err| LinkError::QrEncode(err.to_string()))?;
     let image = code
         .render::<Luma<u8>>()
         .quiet_zone(true)
@@ -200,12 +199,20 @@ mod tests {
 
         let links = build_client_links("DE-1", "198.51.100.10", &sample_client(), &protocols);
         assert_eq!(links.len(), 3);
-        assert!(links[0].uri.starts_with("vless://550e8400-e29b-41d4-a716-446655440000@198.51.100.10:443?"));
+        assert!(
+            links[0]
+                .uri
+                .starts_with("vless://550e8400-e29b-41d4-a716-446655440000@198.51.100.10:443?")
+        );
         assert!(links[0].uri.contains("flow=xtls-rprx-vision"));
         assert!(links[1].uri.contains("type=xhttp"));
         assert!(links[1].uri.contains("path=%2Fray_7f9a"));
         assert!(!links[1].uri.contains("flow="));
-        assert!(links[2].uri.starts_with("hysteria2://hy2-pass-123@198.51.100.10:443?"));
+        assert!(
+            links[2]
+                .uri
+                .starts_with("hysteria2://hy2-pass-123@198.51.100.10:443?")
+        );
         assert!(links[2].uri.contains("insecure=1"));
         assert!(links[2].uri.contains("pinSHA256=deadbeef"));
     }

@@ -198,7 +198,10 @@ impl Database {
         Ok(row)
     }
 
-    pub async fn list_protocols(&self, server_id: i64) -> Result<Vec<ServerProtocolRecord>, DbError> {
+    pub async fn list_protocols(
+        &self,
+        server_id: i64,
+    ) -> Result<Vec<ServerProtocolRecord>, DbError> {
         let rows = sqlx::query_as::<_, ServerProtocolRecord>(
             "SELECT protocol, enabled, port, encrypted_settings
              FROM server_protocols
