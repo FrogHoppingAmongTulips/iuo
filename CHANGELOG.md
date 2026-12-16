@@ -2,6 +2,12 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [1.6.2] — 2026-12-16
+### Changed
+- Switched VPN halo and ring strictly to muted standard dark green (connected) and crimson red (disconnected/error) with zero white glow and a slow, velvety green-to-red disconnect transition.
+- Updated latency ping button to keep displaying the current `ms` value while refreshing and update cleanly in place once the probe completes (no `...` replacement).
+- Simplified `Clients` protocol rows: removed visible raw URI strings (click a protocol row to copy immediately) and added a `QR` button that opens `QrModal` with a smooth spring/ease-out animation.
+
 ## [1.6.1] — 2026-12-16
 ### Changed
 - Confined `AuraWaveCanvas` on `VPN` to a compact ~2–3 cm halo centered tightly around the Connect circle over matte `#0B0B0D` (no full-screen glare): emerald green glow when connecting/connected and crimson red on error.

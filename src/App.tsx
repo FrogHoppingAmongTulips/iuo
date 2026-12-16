@@ -586,7 +586,7 @@ export function App() {
               {vpnStatus.connected && (
                 <span
                   className={`h-2 w-2 rounded-full ${
-                    vpnStatus.tunnel_healthy ? "bg-[#22c55e]" : "bg-[#dc143c]"
+                    vpnStatus.tunnel_healthy ? "bg-[#16a34a]" : "bg-[#dc2626]"
                   }`}
                 />
               )}
@@ -620,7 +620,7 @@ export function App() {
                       {isVpnNode && (
                         <span
                           className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                            vpnStatus.tunnel_healthy ? "bg-[#22c55e]" : "bg-[#ff3b4e]"
+                            vpnStatus.tunnel_healthy ? "bg-[#16a34a]" : "bg-[#dc2626]"
                           }`}
                         />
                       )}

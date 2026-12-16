@@ -195,14 +195,14 @@ export function VpnView({
 
   const ringClass =
     auraMode === "error"
-      ? "border-[#ff3b4e] shadow-[0_0_38px_rgba(220,20,60,0.52),inset_0_0_24px_rgba(220,20,60,0.2)]"
+      ? "border-[#dc2626] shadow-[0_0_36px_rgba(185,28,28,0.48),inset_0_0_22px_rgba(185,28,28,0.18)]"
       : auraMode === "connected"
-        ? "border-[#4ade80] shadow-[0_0_40px_rgba(34,197,94,0.42),inset_0_0_24px_rgba(34,197,94,0.16)]"
+        ? "border-[#16a34a] shadow-[0_0_34px_rgba(21,128,61,0.42),inset_0_0_20px_rgba(21,128,61,0.14)]"
         : auraMode === "connecting"
-          ? "border-[#4ade80]/75 shadow-[0_0_30px_rgba(34,197,94,0.3)]"
+          ? "border-[#15803d] shadow-[0_0_28px_rgba(21,128,61,0.32),inset_0_0_16px_rgba(21,128,61,0.12)]"
           : buttonHovered
-            ? "border-white/90 shadow-[0_0_38px_rgba(255,255,255,0.24),inset_0_0_18px_rgba(255,255,255,0.08)]"
-            : "border-white/45 shadow-[0_0_18px_rgba(255,255,255,0.08),inset_0_0_10px_rgba(255,255,255,0.02)]";
+            ? "border-[#dc2626]/90 shadow-[0_0_34px_rgba(185,28,28,0.38),inset_0_0_18px_rgba(185,28,28,0.14)]"
+            : "border-[#991b1b]/80 shadow-[0_0_20px_rgba(153,27,27,0.22),inset_0_0_12px_rgba(153,27,27,0.08)]";
 
   return (
     <motion.div
@@ -222,7 +222,7 @@ export function VpnView({
             onMouseEnter={() => setButtonHovered(true)}
             onMouseLeave={() => setButtonHovered(false)}
             onClick={() => void handlePrimaryToggle()}
-            className={`relative z-10 flex h-[206px] w-[206px] flex-col items-center justify-center rounded-full border-[1.5px] bg-[#0b0b0d]/88 transition-all duration-700 ease-out active:scale-[0.98] disabled:opacity-75 ${ringClass}`}
+            className={`relative z-10 flex h-[206px] w-[206px] flex-col items-center justify-center rounded-full border-[1.5px] bg-[#0b0b0d]/88 transition-all duration-1000 ease-in-out active:scale-[0.98] disabled:opacity-75 ${ringClass}`}
           >
             <span
               className={`text-[20px] font-medium tracking-tight transition-colors duration-700 ${
@@ -342,10 +342,12 @@ export function VpnView({
                 type="button"
                 disabled={probing}
                 onClick={() => void runProbe()}
-                className="mono-nums rounded-full border border-white/[0.08] bg-[#0b0b0d] px-3 py-1 text-[11px] text-zinc-300 transition hover:border-white/20 hover:text-white disabled:opacity-50"
+                className={`mono-nums rounded-full border border-white/[0.08] bg-[#0b0b0d] px-3 py-1 text-[11px] transition-opacity duration-300 hover:border-white/20 hover:text-white ${
+                  probing ? "text-zinc-400 opacity-55" : "text-zinc-300 opacity-100"
+                }`}
                 title={t.vpn.testLatency}
               >
-                {probing ? "..." : latencyMs !== null ? `${latencyMs} ms` : t.vpn.checkPing}
+                {latencyMs !== null ? `${latencyMs} ms` : t.vpn.checkPing}
               </button>
             )}
 

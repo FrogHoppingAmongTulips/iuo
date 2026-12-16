@@ -1,6 +1,5 @@
 import { motion } from "framer-motion";
-import QRCode from "qrcode";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import type { Translations } from "../i18n/translations";
 import type {
   AppLanguage,
@@ -95,60 +94,12 @@ export function ClientsView({
   const [newClientName, setNewClientName] = useState("");
   const [creatingClient, setCreatingClient] = useState(false);
   const [deletingClientId, setDeletingClientId] = useState<number | null>(null);
-  const [selectedProtoKey, setSelectedProtoKey] = useState<string | null>(null);
-  const [inlineQrUrl, setInlineQrUrl] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const hasAnyInstalled = protocols.some((p) => p.enabled);
   const selectedClient = clients.find((c) => c.id === selectedClientId) ?? null;
   const selectedStats = selectedClientId !== null ? statsByClient[selectedClientId] : undefined;
   const activeLinksData = selectedClientId !== null ? linksCache[selectedClientId] : undefined;
-  const activeLink =
-    activeLinksData?.links.find((l) => l.protocol === selectedProtoKey) ??
-    activeLinksData?.links[0] ??
-    null;
-
-  useEffect(() => {
-    if (!activeLinksData) {
-      return;
-    }
-    setSelectedProtoKey((prev) =>
-      prev && activeLinksData.links.some((l) => l.protocol === prev)
-        ? prev
-        : (activeLinksData.links[0]?.protocol ?? null),
-    );
-  }, [activeLinksData]);
-
-  useEffect(() => {
-    if (!activeLink) {
-      setInlineQrUrl("");
-      return;
-    }
-    let cancelled = false;
-    QRCode.toDataURL(activeLink.uri, {
-      width: 460,
-      margin: 2,
-      errorCorrectionLevel: "M",
-      color: {
-        dark: "#0b0b0d",
-        light: "#ffffff",
-      },
-    })
-      .then((url) => {
-        if (!cancelled) {
-          setInlineQrUrl(url);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setInlineQrUrl("");
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeLink]);
 
   const handleSubmitNewClient = async (event: FormEvent) => {
     event.preventDefault();
@@ -185,7 +136,9 @@ export function ClientsView({
     try {
       await navigator.clipboard.writeText(value);
       setCopiedKey(key);
-      setTimeout(() => setCopiedKey(null), 1600);
+      setTimeout(() => {
+        setCopiedKey((cur) => (cur === key ? null : cur));
+      }, 1500);
     } catch {
       onToast("error", "Failed to copy to clipboard.");
     }
@@ -338,80 +291,56 @@ export function ClientsView({
               </div>
             ) : (
               <div
-                className={`grid flex-1 grid-cols-12 items-start gap-8 transition-opacity duration-200 ${
+                className={`max-w-[720px] space-y-2.5 transition-opacity duration-200 ${
                   isLoadingSelectedLinks ? "opacity-65" : "opacity-100"
                 }`}
               >
-                <div className="col-span-12 space-y-2.5 xl:col-span-7">
-                  {activeLinksData.links.map((link) => {
-                    const isSelectedLink = activeLink?.protocol === link.protocol;
-                    const copyId = `${selectedClient.id}-${link.protocol}`;
-                    const isWireGuard = link.protocol === "wireguard";
-                    const previewLine = isWireGuard
-                      ? link.uri.replace(/\n+/g, " · ")
-                      : link.uri;
-                    return (
-                      <div
-                        key={link.protocol}
-                        onClick={() => setSelectedProtoKey(link.protocol)}
-                        className={`cursor-pointer rounded-xl border px-4 py-3.5 transition-colors ${
-                          isSelectedLink
-                            ? "border-white/25 bg-white/[0.06]"
-                            : "border-white/[0.07] bg-[#111114] hover:border-white/15"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-medium text-white">{link.title}</span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void copyText(copyId, link.uri);
-                            }}
-                            className="rounded-full bg-white/10 px-3 py-1 text-[11px] text-white transition hover:bg-white/20"
-                          >
-                            {copiedKey === copyId
-                              ? t.common.copied
-                              : isWireGuard
-                                ? t.common.copyConfig
-                                : t.common.copy}
-                          </button>
-                        </div>
-                        <p className="mono-nums mt-2 truncate text-[11px] text-zinc-500">
-                          {previewLine}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="col-span-12 flex flex-col items-center justify-center rounded-2xl border border-white/[0.07] bg-[#111114] p-6 xl:col-span-5">
-                  <p className="truncate text-xs font-medium text-zinc-300">
-                    {activeLink?.title}
-                  </p>
-
-                  <div className="my-5 flex aspect-square w-full max-w-[230px] items-center justify-center overflow-hidden rounded-xl bg-white p-3">
-                    {inlineQrUrl ? (
-                      <img
-                        src={inlineQrUrl}
-                        alt={activeLink?.label ?? "QR"}
-                        className="h-full w-full object-contain"
-                      />
-                    ) : (
-                      <span className="text-xs text-zinc-500">...</span>
-                    )}
-                  </div>
-
-                  {activeLink && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenQr(activeLink)}
-                      className="text-xs text-zinc-400 transition hover:text-white"
+                {activeLinksData.links.map((link) => {
+                  const copyId = `${selectedClient.id}-${link.protocol}`;
+                  const isCopied = copiedKey === copyId;
+                  return (
+                    <div
+                      key={link.protocol}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => void copyText(copyId, link.uri)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          void copyText(copyId, link.uri);
+                        }
+                      }}
+                      className={`flex cursor-pointer items-center justify-between gap-4 rounded-xl border px-5 py-4 transition-colors duration-200 ${
+                        isCopied
+                          ? "border-[#16a34a]/50 bg-[#15803d]/12"
+                          : "border-white/[0.08] bg-[#111114] hover:border-white/20 hover:bg-white/[0.04]"
+                      }`}
                     >
-                      {t.common.fullscreen}
-                    </button>
-                  )}
-                </div>
+                      <span className="truncate text-sm font-medium text-white">{link.title}</span>
+
+                      <div className="flex shrink-0 items-center gap-3">
+                        <span
+                          className={`text-xs transition-colors duration-200 ${
+                            isCopied ? "text-[#22c55e]" : "text-zinc-500"
+                          }`}
+                        >
+                          {isCopied ? t.common.copied : t.common.copy}
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenQr(link);
+                          }}
+                          className="rounded-full border border-white/14 px-3.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/30 hover:bg-white/[0.08] hover:text-white"
+                        >
+                          QR
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

@@ -16,7 +16,6 @@ export function QrModal({ link, t, onClose }: QrModalProps) {
 
   useEffect(() => {
     if (!link) {
-      setQrUrl("");
       return;
     }
     let cancelled = false;
@@ -52,7 +51,7 @@ export function QrModal({ link, t, onClose }: QrModalProps) {
     try {
       await navigator.clipboard.writeText(link.uri);
       setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      setTimeout(() => setCopied(false), 1600);
     } catch {
       setCopied(false);
     }
@@ -65,8 +64,8 @@ export function QrModal({ link, t, onClose }: QrModalProps) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/78 p-6"
+          transition={{ duration: 0.24, ease: "easeOut" }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-6"
           onClick={(e) => {
             if (e.target === e.currentTarget) {
               onClose();
@@ -74,10 +73,10 @@ export function QrModal({ link, t, onClose }: QrModalProps) {
           }}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.98 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.98 }}
-            transition={{ duration: 0.16, ease: "easeOut" }}
+            initial={{ opacity: 0, scale: 0.92, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.94, y: 10 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
             className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#141417] p-6 shadow-2xl"
           >
             <div className="mb-5 flex items-start justify-between gap-3">
@@ -95,14 +94,16 @@ export function QrModal({ link, t, onClose }: QrModalProps) {
             </div>
 
             <div className="flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-white p-3.5">
-              {qrUrl ? (
-                <img
+              {qrUrl && (
+                <motion.img
+                  key={qrUrl}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 0.22 }}
                   src={qrUrl}
                   alt={link.label}
                   className="mx-auto aspect-square w-full max-w-[300px] object-contain"
                 />
-              ) : (
-                <span className="text-xs text-zinc-500">...</span>
               )}
             </div>
 
