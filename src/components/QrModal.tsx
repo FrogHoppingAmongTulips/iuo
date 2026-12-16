@@ -108,7 +108,7 @@ export function QrModal({ link, onClose }: QrModalProps) {
               onClick={() => void handleCopy()}
               className="mt-5 w-full rounded-full bg-white py-2.5 text-xs font-medium text-[#0b0b0d] transition hover:bg-zinc-200 active:scale-[0.99]"
             >
-              {copied ? "Copied" : "Copy link"}
+              {copied ? "Copied" : link.protocol === "wireguard" ? "Copy config" : "Copy link"}
             </button>
           </motion.div>
         </motion.div>

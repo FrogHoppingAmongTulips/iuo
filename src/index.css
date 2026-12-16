@@ -11,6 +11,12 @@
     font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif;
     overscroll-behavior: none;
     user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button {
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
   }
 
   input,
@@ -39,13 +45,21 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.12);
     border-radius: 999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.24);
   }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
 }
 
 .mono-nums {

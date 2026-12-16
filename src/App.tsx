@@ -3,13 +3,21 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ConnectSheet } from "./components/ConnectSheet";
 import { QrModal } from "./components/QrModal";
 import { ServerWorkspace } from "./components/ServerWorkspace";
+import { SplitTunnelModal } from "./components/SplitTunnelModal";
 import { VpnView } from "./components/VpnView";
 import { desktopApi } from "./services/desktopApi";
-import type { ClientLinkItem, ScreenTab, ServerItem, VpnStatus } from "./types";
+import type {
+  ClientLinkItem,
+  ScreenTab,
+  ServerItem,
+  SplitTunnelState,
+  VpnStatus,
+} from "./types";
 
 const DEFAULT_VPN_STATUS: VpnStatus = {
   connected: false,
   tunnel_healthy: false,
+  tun_active: false,
   server_id: null,
   server_name: null,
   protocol: null,
@@ -20,6 +28,15 @@ const DEFAULT_VPN_STATUS: VpnStatus = {
   public_ip: null,
   latency_ms: null,
 };
+
+const DEFAULT_SPLIT_TUNNEL: SplitTunnelState = {
+  enabled: false,
+  mode: "bypass",
+  use_tun: false,
+  rules: [],
+};
+
+const MASKED_IP = "•••.•••.•••.•••";
 
 function normalizeTab(raw: string): ScreenTab {
   return raw === "servers" ? "servers" : "vpn";
@@ -32,7 +49,10 @@ export function App() {
   const [activeServerId, setActiveServerId] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<ScreenTab>("vpn");
   const [vpnStatus, setVpnStatus] = useState<VpnStatus>(DEFAULT_VPN_STATUS);
+  const [splitTunnel, setSplitTunnel] = useState<SplitTunnelState>(DEFAULT_SPLIT_TUNNEL);
+  const [revealedServerIps, setRevealedServerIps] = useState<Record<number, boolean>>({});
   const [showConnectModal, setShowConnectModal] = useState(false);
+  const [showSplitModal, setShowSplitModal] = useState(false);
   const [activeQr, setActiveQr] = useState<ClientLinkItem | null>(null);
 
   const refreshVpnStatus = useCallback(async () => {
@@ -49,15 +69,17 @@ export function App() {
 
     const load = async () => {
       try {
-        const [data, status] = await Promise.all([
+        const [data, status, split] = await Promise.all([
           desktopApi.bootstrap(),
           desktopApi.getVpnStatus().catch(() => DEFAULT_VPN_STATUS),
+          desktopApi.getSplitTunnel().catch(() => DEFAULT_SPLIT_TUNNEL),
         ]);
         if (cancelled) {
           return;
         }
         setServers(data.servers);
         setVpnStatus(status);
+        setSplitTunnel(split);
         const restoredId = data.ui_state.active_server_id;
         const matched = data.servers.find((s) => s.id === restoredId);
         setActiveServerId(matched ? matched.id : (data.servers[0]?.id ?? null));
@@ -89,6 +111,13 @@ export function App() {
     void desktopApi.saveUiState(serverId, activeTab).catch(() => {});
   };
 
+  const toggleRevealServerIp = (serverId: number) => {
+    setRevealedServerIps((prev) => ({
+      ...prev,
+      [serverId]: !prev[serverId],
+    }));
+  };
+
   const selectTab = (tab: ScreenTab) => {
     setActiveTab(tab);
     void desktopApi.saveUiState(activeServerId, tab).catch(() => {});
@@ -111,6 +140,18 @@ export function App() {
       return remaining;
     });
     void refreshVpnStatus();
+  };
+
+  const handleReconnectWithSplitRules = async () => {
+    if (!vpnStatus.connected || vpnStatus.server_id === null) {
+      return;
+    }
+    const next = await desktopApi.connectVpn(
+      vpnStatus.server_id,
+      vpnStatus.protocol ?? undefined,
+      vpnStatus.routing_mode,
+    );
+    setVpnStatus(next);
   };
 
   if (booting) {
@@ -174,19 +215,27 @@ export function App() {
               )}
             </div>
 
-            <div className="flex-1 space-y-1 overflow-y-auto px-3 pb-4">
+            <div className="no-scrollbar flex-1 space-y-1 overflow-y-auto px-3 pb-4">
               {servers.map((srv) => {
                 const isActive = srv.id === activeServer.id;
                 const isVpnNode = vpnStatus.connected && vpnStatus.server_id === srv.id;
+                const isIpRevealed = Boolean(revealedServerIps[srv.id]);
                 return (
-                  <button
+                  <div
                     key={srv.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => selectServer(srv.id)}
-                    className={`w-full rounded-xl border px-3.5 py-2.5 text-left transition ${
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        selectServer(srv.id);
+                      }
+                    }}
+                    className={`w-full cursor-pointer rounded-xl border px-3.5 py-2.5 text-left transition ${
                       isActive
                         ? "border-white/12 bg-[#1a1a1f] text-white"
-                        : "border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                        : "border-transparent bg-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -199,10 +248,18 @@ export function App() {
                         />
                       )}
                     </div>
-                    <p className="mono-nums mt-0.5 truncate text-[11px] text-zinc-500">
-                      {srv.host}
-                    </p>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleRevealServerIp(srv.id);
+                      }}
+                      title={isIpRevealed ? "Click to hide IP" : "Click to reveal IP"}
+                      className="mono-nums mt-0.5 block max-w-full truncate text-left text-[11px] text-zinc-500 transition hover:text-zinc-300"
+                    >
+                      {isIpRevealed ? srv.host : MASKED_IP}
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -251,19 +308,17 @@ export function App() {
               </div>
             </header>
 
-            <main
-              className={`relative flex-1 ${
-                activeTab === "vpn" ? "overflow-hidden" : "overflow-y-auto px-8 py-7"
-              }`}
-            >
+            <main className="relative flex-1 overflow-hidden">
               <AnimatePresence mode="wait">
                 {activeTab === "vpn" ? (
                   <VpnView
                     key={`vpn-${activeServer.id}`}
                     server={activeServer}
                     vpnStatus={vpnStatus}
+                    splitTunnel={splitTunnel}
                     onVpnStatusChange={setVpnStatus}
                     onOpenServersTab={() => selectTab("servers")}
+                    onOpenSplitModal={() => setShowSplitModal(true)}
                   />
                 ) : (
                   <ServerWorkspace
@@ -287,6 +342,15 @@ export function App() {
               />
             )}
           </AnimatePresence>
+
+          <SplitTunnelModal
+            open={showSplitModal}
+            state={splitTunnel}
+            isConnected={vpnStatus.connected}
+            onStateChange={setSplitTunnel}
+            onApplyAndReconnect={handleReconnectWithSplitRules}
+            onClose={() => setShowSplitModal(false)}
+          />
 
           <QrModal link={activeQr} onClose={() => setActiveQr(null)} />
         </motion.div>

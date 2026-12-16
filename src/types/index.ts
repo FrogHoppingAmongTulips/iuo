@@ -2,6 +2,10 @@ export type ScreenTab = "vpn" | "servers";
 
 export type RoutingMode = "global" | "direct";
 
+export type SplitTunnelMode = "bypass" | "only";
+
+export type SplitRuleKind = "app" | "domain";
+
 export interface UiState {
   active_server_id: number | null;
   active_screen: string;
@@ -41,6 +45,19 @@ export interface ClientItem {
   id: number;
   server_id: number;
   name: string;
+  created_at: number;
+}
+
+export interface ClientStatItem {
+  client_id: number;
+  uplink_bytes: number;
+  downlink_bytes: number;
+  total_bytes: number;
+  uplink_label: string;
+  downlink_label: string;
+  total_label: string;
+  last_seen_at: number | null;
+  created_at: number;
 }
 
 export interface ClientLinkItem {
@@ -56,9 +73,29 @@ export interface ClientLinksData {
   links: ClientLinkItem[];
 }
 
+export interface SplitRuleItem {
+  id: number;
+  kind: SplitRuleKind;
+  value: string;
+  display_name: string;
+}
+
+export interface SplitTunnelState {
+  enabled: boolean;
+  mode: SplitTunnelMode;
+  use_tun: boolean;
+  rules: SplitRuleItem[];
+}
+
+export interface InstalledAppItem {
+  name: string;
+  value: string;
+}
+
 export interface VpnStatus {
   connected: boolean;
   tunnel_healthy: boolean;
+  tun_active: boolean;
   server_id: number | null;
   server_name: string | null;
   protocol: string | null;

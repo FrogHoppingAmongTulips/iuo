@@ -4,10 +4,15 @@ import type {
   BootstrapData,
   ClientItem,
   ClientLinksData,
+  ClientStatItem,
+  InstalledAppItem,
   NetworkProbe,
   ProtocolItem,
   RoutingMode,
   ServerItem,
+  SplitRuleKind,
+  SplitTunnelMode,
+  SplitTunnelState,
   VpnStatus,
 } from "../types";
 
@@ -47,18 +52,68 @@ function isDevPreview(): boolean {
   return getPreviewMode() !== null;
 }
 
+function defaultPreviewProtocols(startFresh: boolean): ProtocolItem[] {
+  return [
+    {
+      id: "vless_vision",
+      title: "VLESS REALITY Vision",
+      transport: "TCP",
+      port: 443,
+      enabled: !startFresh,
+    },
+    {
+      id: "vless_xhttp",
+      title: "VLESS REALITY XHTTP",
+      transport: "TCP",
+      port: 8443,
+      enabled: false,
+    },
+    {
+      id: "vless_grpc",
+      title: "VLESS REALITY gRPC",
+      transport: "TCP",
+      port: 2053,
+      enabled: false,
+    },
+    {
+      id: "hysteria2",
+      title: "Hysteria 2",
+      transport: "UDP",
+      port: 8443,
+      enabled: !startFresh,
+    },
+    {
+      id: "trojan",
+      title: "Trojan TLS",
+      transport: "TCP",
+      port: 8444,
+      enabled: false,
+    },
+    {
+      id: "wireguard",
+      title: "WireGuard",
+      transport: "UDP",
+      port: 51820,
+      enabled: false,
+    },
+  ];
+}
+
 function createPreviewApi() {
   let nextServerId = 3;
   let nextClientId = 3;
+  let nextRuleId = 3;
   const mode = getPreviewMode();
   const startHero = mode === "hero";
   const startFresh = mode === "fresh";
   let activeServerId: number | null = startHero ? null : 1;
   let activeScreen = mode === "servers" ? "servers" : "vpn";
+  const nowSec = Math.floor(Date.now() / 1000);
 
   let vpnStatus: VpnStatus = {
     connected: false,
     tunnel_healthy: false,
+    tun_active: false,
     server_id: null,
     server_name: null,
     protocol: null,
@@ -69,6 +124,25 @@ function createPreviewApi() {
     public_ip: "203.0.113.9",
     latency_ms: 42,
   };
+
+  let splitTunnel: SplitTunnelState = {
+    enabled: false,
+    mode: "bypass",
+    use_tun: false,
+    rules: [
+      { id: 1, kind: "domain", value: "ru", display_name: ".ru" },
+      { id: 2, kind: "app", value: "/Applications/Discord.app", display_name: "Discord" },
+    ],
+  };
+
+  const previewApps: InstalledAppItem[] = [
+    { name: "Discord", value: "/Applications/Discord.app" },
+    { name: "Google Chrome", value: "/Applications/Google Chrome.app" },
+    { name: "Safari", value: "/Applications/Safari.app" },
+    { name: "Spotify", value: "/Applications/Spotify.app" },
+    { name: "Steam", value: "/Applications/Steam.app" },
+    { name: "Telegram", value: "/Applications/Telegram.app" },
+  ];
 
   const servers: ServerItem[] = startHero
     ? []
@@ -92,42 +166,16 @@ function createPreviewApi() {
       ];
 
   const protocolsByServer: Record<number, ProtocolItem[]> = {
-    1: [
-      {
-        id: "vless_vision",
-        title: "VLESS REALITY Vision",
-        transport: "TCP",
-        port: 443,
-        enabled: !startFresh,
-      },
-      {
-        id: "vless_xhttp",
-        title: "VLESS REALITY XHTTP",
-        transport: "TCP",
-        port: 8443,
-        enabled: false,
-      },
-      {
-        id: "hysteria2",
-        title: "Hysteria 2",
-        transport: "UDP",
-        port: 8443,
-        enabled: !startFresh,
-      },
-    ],
-    2: [
-      { id: "vless_vision", title: "VLESS REALITY Vision", transport: "TCP", port: 443, enabled: false },
-      { id: "vless_xhttp", title: "VLESS REALITY XHTTP", transport: "TCP", port: 8443, enabled: false },
-      { id: "hysteria2", title: "Hysteria 2", transport: "UDP", port: 443, enabled: false },
-    ],
+    1: defaultPreviewProtocols(startFresh),
+    2: defaultPreviewProtocols(true),
   };
 
   const clientsByServer: Record<number, ClientItem[]> = {
     1: startFresh
       ? []
       : [
-          { id: 1, server_id: 1, name: "MacBook" },
-          { id: 2, server_id: 1, name: "iPhone" },
+          { id: 1, server_id: 1, name: "iuo-desktop", created_at: nowSec - 86400 * 5 },
+          { id: 2, server_id: 1, name: "iPhone", created_at: nowSec - 86400 * 2 },
         ],
     2: [],
   };
@@ -158,11 +206,7 @@ function createPreviewApi() {
         host_fingerprint: `SHA256:demo${id}`,
       };
       servers.push(created);
-      protocolsByServer[id] = [
-        { id: "vless_vision", title: "VLESS REALITY Vision", transport: "TCP", port: 443, enabled: false },
-        { id: "vless_xhttp", title: "VLESS REALITY XHTTP", transport: "TCP", port: 8443, enabled: false },
-        { id: "hysteria2", title: "Hysteria 2", transport: "UDP", port: 443, enabled: false },
-      ];
+      protocolsByServer[id] = defaultPreviewProtocols(true);
       clientsByServer[id] = [];
       return created;
     },
@@ -172,6 +216,7 @@ function createPreviewApi() {
           ...vpnStatus,
           connected: false,
           tunnel_healthy: false,
+          tun_active: false,
           server_id: null,
           server_name: null,
         };
@@ -188,6 +233,7 @@ function createPreviewApi() {
           ...vpnStatus,
           connected: false,
           tunnel_healthy: false,
+          tun_active: false,
           server_id: null,
           server_name: null,
         };
@@ -223,6 +269,7 @@ function createPreviewApi() {
           ...vpnStatus,
           connected: false,
           tunnel_healthy: false,
+          tun_active: false,
           protocol: null,
           protocol_title: null,
         };
@@ -234,7 +281,12 @@ function createPreviewApi() {
     ],
     createClient: async (id: number, name: string): Promise<ClientItem> => {
       await delay(200);
-      const item: ClientItem = { id: nextClientId++, server_id: id, name };
+      const item: ClientItem = {
+        id: nextClientId++,
+        server_id: id,
+        name,
+        created_at: Math.floor(Date.now() / 1000),
+      };
       clientsByServer[id] = [...(clientsByServer[id] ?? []), item];
       return item;
     },
@@ -252,10 +304,18 @@ function createPreviewApi() {
         server_name: srv.name,
         client_name: clientName,
         links: protos.map((p) => {
-          const uri =
-            p.id === "hysteria2"
-              ? `hysteria2://demo-pass@${srv.host}:${p.port}?insecure=1&sni=cloudflare-dns.com&alpn=h3#${encodeURIComponent(`${srv.name} | ${clientName} | Hysteria2`)}`
-              : `vless://550e8400-e29b-41d4-a716-446655440000@${srv.host}:${p.port}?encryption=none&security=reality&sni=www.microsoft.com&fp=chrome&type=${p.id === "vless_xhttp" ? "xhttp&path=%2Fray_demo" : "tcp&flow=xtls-rprx-vision"}#${encodeURIComponent(`${srv.name} | ${clientName} | ${p.id === "vless_xhttp" ? "XHTTP" : "Vision"}`)}`;
+          let uri = "";
+          if (p.id === "hysteria2") {
+            uri = `hysteria2://demo-pass@${srv.host}:${p.port}?insecure=1&sni=cloudflare-dns.com&alpn=h3#${encodeURIComponent(`${srv.name} | ${clientName} | Hysteria2`)}`;
+          } else if (p.id === "trojan") {
+            uri = `trojan://demo-pass@${srv.host}:${p.port}?security=tls&sni=www.cloudflare.com&allowInsecure=1#${encodeURIComponent(`${srv.name} | ${clientName} | Trojan`)}`;
+          } else if (p.id === "wireguard") {
+            uri = `[Interface]\nPrivateKey = demoPrivateKey=\nAddress = 10.66.66.2/32\nDNS = 1.1.1.1, 8.8.8.8\n\n[Peer]\nPublicKey = demoServerPubKey=\nEndpoint = ${srv.host}:${p.port}\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25`;
+          } else if (p.id === "vless_grpc") {
+            uri = `vless://550e8400-e29b-41d4-a716-446655440000@${srv.host}:${p.port}?encryption=none&security=reality&sni=www.microsoft.com&fp=chrome&type=grpc&serviceName=grpc_demo#${encodeURIComponent(`${srv.name} | ${clientName} | gRPC`)}`;
+          } else {
+            uri = `vless://550e8400-e29b-41d4-a716-446655440000@${srv.host}:${p.port}?encryption=none&security=reality&sni=www.microsoft.com&fp=chrome&type=${p.id === "vless_xhttp" ? "xhttp&path=%2Fray_demo" : "tcp&flow=xtls-rprx-vision"}#${encodeURIComponent(`${srv.name} | ${clientName} | ${p.id === "vless_xhttp" ? "XHTTP" : "Vision"}`)}`;
+          }
           return {
             protocol: p.id,
             title: p.title,
@@ -265,6 +325,63 @@ function createPreviewApi() {
         }),
       };
     },
+    getServerClientStats: async (serverId: number): Promise<ClientStatItem[]> => {
+      await delay(150);
+      const list = clientsByServer[serverId] ?? [];
+      return list.map((c, idx) => ({
+        client_id: c.id,
+        uplink_bytes: idx === 0 ? 412_000_000 : 128_000_000,
+        downlink_bytes: idx === 0 ? 2_480_000_000 : 640_000_000,
+        total_bytes: idx === 0 ? 2_892_000_000 : 768_000_000,
+        uplink_label: idx === 0 ? "392.9 MiB" : "122.1 MiB",
+        downlink_label: idx === 0 ? "2.31 GiB" : "610.4 MiB",
+        total_label: idx === 0 ? "2.69 GiB" : "732.4 MiB",
+        last_seen_at: idx === 0 ? Math.floor(Date.now() / 1000) - 180 : null,
+        created_at: c.created_at,
+      }));
+    },
+    getSplitTunnel: async (): Promise<SplitTunnelState> => ({
+      ...splitTunnel,
+      rules: [...splitTunnel.rules],
+    }),
+    updateSplitTunnelConfig: async (
+      enabled: boolean,
+      modeVal: SplitTunnelMode,
+      useTun: boolean,
+    ): Promise<SplitTunnelState> => {
+      splitTunnel = {
+        ...splitTunnel,
+        enabled,
+        mode: modeVal,
+        use_tun: useTun,
+      };
+      return { ...splitTunnel, rules: [...splitTunnel.rules] };
+    },
+    addSplitTunnelRule: async (
+      kind: SplitRuleKind,
+      value: string,
+      displayName: string,
+    ): Promise<SplitTunnelState> => {
+      const exists = splitTunnel.rules.some((r) => r.kind === kind && r.value === value);
+      if (!exists) {
+        splitTunnel = {
+          ...splitTunnel,
+          rules: [
+            ...splitTunnel.rules,
+            { id: nextRuleId++, kind, value, display_name: displayName || value },
+          ],
+        };
+      }
+      return { ...splitTunnel, rules: [...splitTunnel.rules] };
+    },
+    deleteSplitTunnelRule: async (ruleId: number): Promise<SplitTunnelState> => {
+      splitTunnel = {
+        ...splitTunnel,
+        rules: splitTunnel.rules.filter((r) => r.id !== ruleId),
+      };
+      return { ...splitTunnel, rules: [...splitTunnel.rules] };
+    },
+    listDesktopApps: async (): Promise<InstalledAppItem[]> => [...previewApps],
     getVpnStatus: async (): Promise<VpnStatus> => ({ ...vpnStatus }),
     connectVpn: async (
       serverId: number,
@@ -281,6 +398,7 @@ function createPreviewApi() {
       vpnStatus = {
         connected: true,
         tunnel_healthy: true,
+        tun_active: routingMode === "global" && splitTunnel.enabled && splitTunnel.use_tun,
         server_id: srv.id,
         server_name: srv.name,
         protocol: chosen.id,
@@ -299,6 +417,7 @@ function createPreviewApi() {
         ...vpnStatus,
         connected: false,
         tunnel_healthy: false,
+        tun_active: false,
         server_id: null,
         server_name: null,
         protocol: null,
@@ -386,6 +505,44 @@ export const desktopApi = {
     isDevPreview() && previewApi
       ? previewApi.getClientLinks(serverId, clientId)
       : callCommand<ClientLinksData>("get_client_links", { serverId, clientId }),
+
+  getServerClientStats: (serverId: number) =>
+    isDevPreview() && previewApi
+      ? previewApi.getServerClientStats(serverId)
+      : callCommand<ClientStatItem[]>("get_server_client_stats", { serverId }),
+
+  getSplitTunnel: () =>
+    isDevPreview() && previewApi
+      ? previewApi.getSplitTunnel()
+      : callCommand<SplitTunnelState>("get_split_tunnel"),
+
+  updateSplitTunnelConfig: (enabled: boolean, mode: SplitTunnelMode, useTun: boolean) =>
+    isDevPreview() && previewApi
+      ? previewApi.updateSplitTunnelConfig(enabled, mode, useTun)
+      : callCommand<SplitTunnelState>("update_split_tunnel_config", {
+          enabled,
+          mode,
+          useTun,
+        }),
+
+  addSplitTunnelRule: (kind: SplitRuleKind, value: string, displayName: string) =>
+    isDevPreview() && previewApi
+      ? previewApi.addSplitTunnelRule(kind, value, displayName)
+      : callCommand<SplitTunnelState>("add_split_tunnel_rule", {
+          kind,
+          value,
+          displayName,
+        }),
+
+  deleteSplitTunnelRule: (ruleId: number) =>
+    isDevPreview() && previewApi
+      ? previewApi.deleteSplitTunnelRule(ruleId)
+      : callCommand<SplitTunnelState>("delete_split_tunnel_rule", { ruleId }),
+
+  listDesktopApps: () =>
+    isDevPreview() && previewApi
+      ? previewApi.listDesktopApps()
+      : callCommand<InstalledAppItem[]>("list_desktop_apps"),
 
   getVpnStatus: () =>
     isDevPreview() && previewApi
