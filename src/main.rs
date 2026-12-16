@@ -1,6 +1,8 @@
 #[allow(dead_code)]
 mod config;
 #[allow(dead_code)]
+mod core;
+#[allow(dead_code)]
 mod crypto;
 #[allow(dead_code)]
 mod db;
