@@ -1,12 +1,12 @@
 # iuo
 
-Minimalist cross-platform desktop app built with Rust (`Tauri v2`) and React/TypeScript for managing Linux VPS nodes over direct SSH, deploying `Xray-core` protocols on demand, and connecting with 1-click desktop VPN protection.
+Minimalist cross-platform desktop app built with Rust (`Tauri v2`) and React/TypeScript for managing Linux VPS nodes over direct SSH, deploying VPN protocols on demand, inspecting per-client traffic, and connecting with 1-click desktop VPN + Split Tunneling.
 
 ## Features
-- **Direct SSH onboarding:** Connect with `IP`, `Port`, `Username`, and `Password` — `iuo` installs an `Ed25519` key automatically, verifies host fingerprint (TOFU), and encrypts local credentials with `AES-256-GCM`.
-- **1-Click Desktop VPN (`VPN` tab):** Runs a local `Xray-core` client with automatic OS System Proxy configuration (macOS, Windows, Linux), automatic proxy restoration on disconnect or exit, public IP check, real latency ping (`ms`), protocol switching, and `Global` / `Direct` routing.
-- **On-Demand VPS Protocols (`Servers` tab):** Install or remove **VLESS REALITY Vision**, **VLESS REALITY XHTTP**, and **Hysteria 2** individually with automatic free-port selection and config validation (`xray run -test -format json`).
-- **Clients & QR Codes:** Create clients once across all installed protocols, copy single/all URIs, scan inline or fullscreen QR codes (`v2RayTun`, `v2rayNG`, `Hiddify`), or cleanly wipe `iuo` (`Xray-core`, configs, certificates, and SSH key) from a VPS.
+- **Direct SSH onboarding:** Connect with `IP`, `Port`, `Username`, and `Password` — `iuo` installs an `Ed25519` key automatically, verifies host fingerprint (TOFU), masks server and public IPs by default (click to reveal), and encrypts local credentials with `AES-256-GCM`.
+- **1-Click Desktop VPN & Split Tunneling (`VPN` tab):** Runs a local `Xray-core` client with automatic OS System Proxy configuration (macOS, Windows, Linux) or optional per-app **`sing-box` TUN** chained into local Xray SOCKS5 for per-app (`Discord`, `Chrome`, `Telegram`, etc.) and domain (`.ru`, `.рф`, custom domains) `Bypass` / `Only via VPN` split tunneling across all protocols.
+- **On-Demand VPS Protocols (`Servers` → `Protocols`):** Grouped **VLESS** (`REALITY Vision`, `REALITY XHTTP`, `REALITY gRPC`), plus **Hysteria 2**, **Trojan TLS** (`pinnedPeerCertSha256`), and native **WireGuard** (`wg-quick@wg0`) with automatic free-port selection, config validation, and full server wipe.
+- **Clients, Traffic Stats & QR Codes (`Servers` → `Clients`):** Full-width client workspace showing real per-client traffic (`Upload` / `Download` / `Total` via Xray Stats API + WireGuard `wg show wg0 dump`, persisted across restarts), last-seen activity, created date, single/all copy, and inline/fullscreen QR codes (including native WireGuard `.conf`).
 
 ## Requirements
 - Rust (stable toolchain)

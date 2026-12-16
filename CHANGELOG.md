@@ -2,6 +2,18 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [1.5.0] — 2026-12-16
+### Added
+- **Expanded Protocols & Grouped VLESS:** Grouped `VLESS` row expanding into `REALITY Vision`, `REALITY XHTTP`, and `REALITY gRPC`, plus **Trojan TLS** (`pinnedPeerCertSha256`) and native **WireGuard** (`wg-quick@wg0` on VPS, `.conf`/QR export, and userspace `noKernelTun` desktop client support).
+- **Per-Client Traffic & Activity Stats:** Live per-client `Upload`, `Download`, `Total`, `Last active`, and `Created` inspection via Xray Stats API (`127.0.0.1:10085`) and WireGuard `wg show wg0 dump`, accumulated monotonically in SQLite across service restarts.
+- **Per-App & Domain Split Tunneling:** `SplitTunnelModal` with desktop app scanner (macOS `.app`, Windows `.exe`, Linux `.desktop`), quick domain presets (`.ru`, `.рф`, `discord.com`, `youtube.com`, etc.), `Bypass selected` / `Only selected via VPN` modes, Xray domain routing in System Proxy mode, and optional local `sing-box v1.11.15` TUN chained into Xray SOCKS5 for per-app split tunneling across all protocols.
+- **IP Privacy Masking:** Masked all server IPs in the sidebar and Public IP in `VPN` behind `•••.•••.•••.•••` by default with click-to-reveal toggling.
+
+### Fixed
+- Eliminated the layout jump when switching from `Servers` to `VPN` by keeping `<main>` geometry constant across tabs.
+- Fixed the macOS WKWebView 1px white vertical bar repaint artifact on switched client rows by removing stark white pills and fractional column widths.
+- Changed default `Servers` sub-tab to **`Clients`** and widened the client workspace to full window width without cramped outer boxes.
+
 ## [1.4.0] — 2026-12-16
 ### Fixed
 - Replaced removed `"allowInsecure": true` in Hysteria 2 client TLS config with `"pinnedPeerCertSha256"` and `"verifyPeerCertByName"` for `Xray-core v26.11.9` compatibility.

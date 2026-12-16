@@ -1,6 +1,6 @@
-# Архитектура проекта iuo
+# Architecture — iuo
 
-## Структура каталогов
+## Directory Structure
 ```text
 iuo/
 ├── .github/
@@ -31,6 +31,7 @@ iuo/
 │       ├── AuraWaveCanvas.tsx
 │       ├── ConnectSheet.tsx
 │       ├── VpnView.tsx
+│       ├── SplitTunnelModal.tsx
 │       ├── ServerWorkspace.tsx
 │       └── QrModal.tsx
 └── src-tauri/
@@ -41,7 +42,8 @@ iuo/
     │   └── default.json
     ├── icons/
     ├── migrations/
-    │   └── 0001_init.sql
+    │   ├── 0001_init.sql
+    │   └── 0002_stats_and_rules.sql
     └── src/
         ├── main.rs
         ├── lib.rs
@@ -52,36 +54,39 @@ iuo/
         │   ├── monitor.rs
         │   ├── protocols.rs
         │   ├── clients.rs
+        │   ├── routing.rs
         │   └── vpn.rs
         ├── core/
         │   ├── mod.rs
         │   ├── monitor.rs
         │   ├── vpn.rs
+        │   ├── singbox.rs
+        │   ├── wireguard.rs
         │   ├── xray.rs
         │   └── links.rs
         └── infra/
             ├── mod.rs
+            ├── apps.rs
             ├── crypto.rs
             ├── db.rs
             ├── ssh.rs
             └── sysproxy.rs
 ```
 
-## Слои и ответственность
+## Layers & Responsibilities
 - `src/` (Frontend — React 19, TypeScript, Tailwind CSS, Framer Motion):
-  - `types/` — единые контракты данных IPC.
-  - `services/desktopApi.ts` — типизированная обёртка над `invoke()` из `@tauri-apps/api/core`.
-  - `assets/` — синяя иконка приложения.
-  - `components/` — matte dark login (`ConnectSheet`), 1-click desktop VPN view with reactive organic aura wave (`AuraWaveCanvas`, `VpnView`), Amnezia-style server tabs (`ServerWorkspace`: `Protocols` / `Clients` / `Manage`), and QR modal (`QrModal`).
+  - `types/` — IPC data contracts (`ServerItem`, `ProtocolItem`, `ClientItem`, `ClientStatItem`, `SplitTunnelState`, `InstalledAppItem`, `VpnStatus`).
+  - `services/desktopApi.ts` — typed wrapper around Tauri `invoke()` with dev preview fallback.
+  - `components/` — matte dark login (`ConnectSheet`), 1-click VPN view with organic wave (`AuraWaveCanvas`, `VpnView`), per-app + domain split tunneling modal (`SplitTunnelModal`), full-width `Clients`-first workspace with traffic stats and grouped `VLESS` + `Hysteria 2` + `Trojan TLS` + `WireGuard` (`ServerWorkspace`), and fullscreen QR modal (`QrModal`).
 - `src-tauri/src/` (Backend — Rust + Tauri v2):
-  - `commands/` — thin IPC layer (`servers`, `protocols`, `clients`, `vpn`, `monitor`).
-  - `core/` — domain logic (`vpn` local Xray lifecycle/ping/IP probe, `xray`, `links`, `monitor`, `AppCore`).
-  - `infra/` — infrastructure adapters (`crypto` AES-256-GCM/Ed25519, `db` SQLite, `ssh` russh, `sysproxy` macOS/Windows/Linux system proxy).
+  - `commands/` — thin IPC layer (`servers`, `protocols`, `clients`, `routing`, `vpn`, `monitor`).
+  - `core/` — domain logic (`xray` server/stats config + `StatsService` API, `wireguard` `wg0` lifecycle & peer dump parser, `links` URI & `.conf` builder, `vpn` local Xray lifecycle/ping/IP probe, `singbox` TUN engine chained into Xray SOCKS5, `AppCore`).
+  - `infra/` — infrastructure adapters (`apps` macOS/Windows/Linux installed app scanner, `crypto` AES-256-GCM/Ed25519, `db` SQLite with monotonic stats & split rules, `ssh` russh, `sysproxy` OS system proxy).
 
-## Поток данных
+## Data Flow
 ```text
-React UI (WebView) ── Tauri IPC invoke() ──▶ commands/ ──▶ core/AppCore ──▶ infra/ssh ──▶ VPS (Xray-core / systemd)
-                                                                │
-                                                        infra/db + crypto
-                                                    (SQLite + AES-256-GCM)
+React UI (WebView) ── Tauri IPC invoke() ──▶ commands/ ──▶ core/AppCore ──▶ infra/ssh ──▶ VPS (Xray-core + WireGuard)
+                                                  │              │
+                                         core/vpn + singbox   infra/db + crypto
+                                      (System Proxy / TUN)   (SQLite + AES-256-GCM)
 ```
