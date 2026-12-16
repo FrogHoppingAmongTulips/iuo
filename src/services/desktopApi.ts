@@ -49,7 +49,9 @@ function isDevPreview(): boolean {
 function createPreviewApi() {
   let nextServerId = 3;
   let nextClientId = 3;
-  const startHero = getPreviewMode() === "hero";
+  const mode = getPreviewMode();
+  const startHero = mode === "hero";
+  const startEmptyProto = mode === "fresh";
   let activeServerId: number | null = startHero ? null : 1;
   let activeScreen = "dashboard";
 
@@ -76,30 +78,50 @@ function createPreviewApi() {
 
   const protocolsByServer: Record<number, ProtocolItem[]> = {
     1: [
-      { id: "vless_vision", title: "VLESS REALITY Vision", transport: "TCP", port: 443, enabled: true },
-      { id: "vless_xhttp", title: "VLESS REALITY XHTTP", transport: "TCP", port: 8443, enabled: true },
-      { id: "hysteria2", title: "Hysteria 2", transport: "UDP", port: 443, enabled: false },
+      {
+        id: "vless_vision",
+        title: "VLESS REALITY Vision",
+        transport: "TCP",
+        port: 443,
+        enabled: !startEmptyProto,
+      },
+      {
+        id: "vless_xhttp",
+        title: "VLESS REALITY XHTTP",
+        transport: "TCP",
+        port: 8443,
+        enabled: false,
+      },
+      {
+        id: "hysteria2",
+        title: "Hysteria 2",
+        transport: "UDP",
+        port: 443,
+        enabled: !startEmptyProto,
+      },
     ],
     2: [
-      { id: "vless_vision", title: "VLESS REALITY Vision", transport: "TCP", port: 443, enabled: true },
+      { id: "vless_vision", title: "VLESS REALITY Vision", transport: "TCP", port: 443, enabled: false },
       { id: "vless_xhttp", title: "VLESS REALITY XHTTP", transport: "TCP", port: 8443, enabled: false },
-      { id: "hysteria2", title: "Hysteria 2", transport: "UDP", port: 443, enabled: true },
+      { id: "hysteria2", title: "Hysteria 2", transport: "UDP", port: 443, enabled: false },
     ],
   };
 
   const clientsByServer: Record<number, ClientItem[]> = {
-    1: [
-      { id: 1, server_id: 1, name: "Максим" },
-      { id: 2, server_id: 1, name: "iPhone 16 Pro" },
-    ],
-    2: [{ id: 1, server_id: 2, name: "Ноутбук" }],
+    1: startEmptyProto
+      ? []
+      : [
+          { id: 1, server_id: 1, name: "Максим" },
+          { id: 2, server_id: 1, name: "iPhone" },
+        ],
+    2: [],
   };
 
   const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   return {
     bootstrap: async (): Promise<BootstrapData> => {
-      await delay(180);
+      await delay(120);
       return {
         ui_state: { active_server_id: activeServerId, active_screen: activeScreen },
         servers: [...servers],
@@ -110,7 +132,7 @@ function createPreviewApi() {
       activeScreen = screen;
     },
     addServer: async (payload: AddServerPayload): Promise<ServerItem> => {
-      await delay(500);
+      await delay(350);
       const id = nextServerId++;
       const created: ServerItem = {
         id,
@@ -135,68 +157,65 @@ function createPreviewApi() {
         servers.splice(idx, 1);
       }
     },
+    wipeServer: async (id: number) => {
+      await delay(400);
+      const idx = servers.findIndex((s) => s.id === id);
+      if (idx >= 0) {
+        servers.splice(idx, 1);
+      }
+    },
     getSummary: async (id: number): Promise<ServerSummary> => {
-      await delay(150);
       const srv = servers.find((s) => s.id === id) ?? servers[0];
       const activeProtos = (protocolsByServer[id] ?? []).filter((p) => p.enabled).length;
       const clientsCount = (clientsByServer[id] ?? []).length;
       return {
         server: srv,
-        hostname:
-          id === 1
-            ? "vps-frankfurt-01"
-            : id === 2
-              ? "vps-helsinki-02"
-              : `vps-${srv.name.toLowerCase().replace(/[^a-z0-9-]+/g, "-")}`,
-        uptime_seconds: 1_245_300,
-        uptime_label: "14 д 9 ч 55 м",
-        load_avg: [0.18, 0.24, 0.21],
-        cpu_cores: 2,
-        cpu_usage_percent: id === 1 ? 22.4 : 11.8,
-        ram_used_mb: id === 1 ? 468 : 312,
-        ram_total_mb: 2048,
-        ram_usage_percent: id === 1 ? 23 : 15,
-        disk_used_gb: 6.4,
-        disk_total_gb: 40.0,
-        disk_usage_percent: 16,
-        net_rx_label: "48.20 ГБ",
-        net_tx_label: "51.65 ГБ",
+        hostname: srv.name,
+        uptime_seconds: 0,
+        uptime_label: "—",
+        load_avg: [0, 0, 0],
+        cpu_cores: 1,
+        cpu_usage_percent: 0,
+        ram_used_mb: 0,
+        ram_total_mb: 0,
+        ram_usage_percent: 0,
+        disk_used_gb: 0,
+        disk_total_gb: 0,
+        disk_usage_percent: 0,
+        net_rx_label: "0 Б",
+        net_tx_label: "0 Б",
         xray_status: activeProtos > 0 ? "работает" : "остановлен",
-        xray_version: "v26.5.1",
+        xray_version: "v26.11.9",
         active_protocols: activeProtos,
         clients_count: clientsCount,
       };
     },
-    getPorts: async (id: number): Promise<PortsData> => {
-      const protos = (protocolsByServer[id] ?? []).filter((p) => p.enabled);
-      return {
-        checks: protos.map((p) => ({
-          id: p.id,
-          title: p.title,
-          transport: p.transport,
-          port: p.port,
-          listening: true,
-        })),
-        ports: [
-          { protocol: "TCP", address: "0.0.0.0", port: 22, process: "sshd" },
-          ...protos.map((p) => ({
-            protocol: p.transport,
-            address: "*",
-            port: p.port,
-            process: "xray",
-          })),
-        ],
-      };
-    },
+    getPorts: async (_id: number): Promise<PortsData> => ({ checks: [], ports: [] }),
     restartXray: async () => {
-      await delay(400);
+      await delay(300);
       return { status: "работает" };
     },
     listProtocols: async (id: number): Promise<ProtocolItem[]> => [
       ...(protocolsByServer[id] ?? []),
     ],
+    installProtocol: async (id: number, kind: string): Promise<ProtocolItem[]> => {
+      await delay(450);
+      const list = protocolsByServer[id] ?? [];
+      protocolsByServer[id] = list.map((item) =>
+        item.id === kind ? { ...item, enabled: true } : item,
+      );
+      return [...protocolsByServer[id]];
+    },
+    removeProtocol: async (id: number, kind: string): Promise<ProtocolItem[]> => {
+      await delay(350);
+      const list = protocolsByServer[id] ?? [];
+      protocolsByServer[id] = list.map((item) =>
+        item.id === kind ? { ...item, enabled: false } : item,
+      );
+      return [...protocolsByServer[id]];
+    },
     toggleProtocol: async (id: number, kind: string) => {
-      await delay(400);
+      await delay(350);
       const list = protocolsByServer[id] ?? [];
       let enabled = false;
       protocolsByServer[id] = list.map((item) => {
@@ -212,7 +231,7 @@ function createPreviewApi() {
       ...(clientsByServer[id] ?? []),
     ],
     createClient: async (id: number, name: string): Promise<ClientItem> => {
-      await delay(250);
+      await delay(220);
       const item: ClientItem = { id: nextClientId++, server_id: id, name };
       clientsByServer[id] = [...(clientsByServer[id] ?? []), item];
       return item;
@@ -270,6 +289,11 @@ export const desktopApi = {
       ? previewApi.deleteServer(serverId)
       : callCommand<void>("delete_server", { serverId }),
 
+  wipeServer: (serverId: number) =>
+    isDevPreview() && previewApi
+      ? previewApi.wipeServer(serverId)
+      : callCommand<void>("wipe_server", { serverId }),
+
   getSummary: (serverId: number) =>
     isDevPreview() && previewApi
       ? previewApi.getSummary(serverId)
@@ -289,6 +313,16 @@ export const desktopApi = {
     isDevPreview() && previewApi
       ? previewApi.listProtocols(serverId)
       : callCommand<ProtocolItem[]>("list_server_protocols", { serverId }),
+
+  installProtocol: (serverId: number, kind: string) =>
+    isDevPreview() && previewApi
+      ? previewApi.installProtocol(serverId, kind)
+      : callCommand<ProtocolItem[]>("install_server_protocol", { serverId, kind }),
+
+  removeProtocol: (serverId: number, kind: string) =>
+    isDevPreview() && previewApi
+      ? previewApi.removeProtocol(serverId, kind)
+      : callCommand<ProtocolItem[]>("remove_server_protocol", { serverId, kind }),
 
   toggleProtocol: (serverId: number, kind: string) =>
     isDevPreview() && previewApi
