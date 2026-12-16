@@ -22,21 +22,16 @@ iuo/
 │   ├── index.css
 │   ├── App.tsx
 │   ├── assets/
-│   │   ├── app-icon.png
-│   │   ├── hand-robot-left.png
-│   │   └── hand-human-right.png
+│   │   └── app-icon.png
 │   ├── types/
 │   │   └── index.ts
 │   ├── services/
 │   │   └── desktopApi.ts
 │   └── components/
+│       ├── DitherBackdrop.tsx
 │       ├── ConnectSheet.tsx
-│       ├── IsometricRack.tsx
-│       ├── DashboardTab.tsx
-│       ├── ProtocolsTab.tsx
-│       ├── ClientsTab.tsx
-│       ├── QrModal.tsx
-│       └── ThermalCanvas.tsx
+│       ├── ServerWorkspace.tsx
+│       └── QrModal.tsx
 └── src-tauri/
     ├── Cargo.toml
     ├── build.rs
@@ -72,8 +67,8 @@ iuo/
 - `src/` (Frontend — React 19, TypeScript, Tailwind CSS, Framer Motion):
   - `types/` — единые контракты данных IPC.
   - `services/desktopApi.ts` — типизированная обёртка над `invoke()` из `@tauri-apps/api/core`.
-  - `assets/` — иконка приложения и высокочёткая halftone-графика экрана входа.
-  - `components/` — широкоформатные десктопные экраны и визуальные модули (`ConnectSheet`, `IsometricRack`, `DashboardTab`, `ProtocolsTab`, `ClientsTab`, `QrModal`).
+  - `assets/` — синяя иконка приложения.
+  - `components/` — минималистичный вход (`DitherBackdrop`, `ConnectSheet`), единый экран сервера (`ServerWorkspace`: установка/удаление протоколов, клиенты, ключи, встроенный QR, очистка VPS) и полноэкранный просмотр QR (`QrModal`).
 - `src-tauri/src/` (Backend — Rust + Tauri v2):
   - `commands/` — тонкий IPC-слой, принимающий вызовы интерфейса и преобразующий результаты `AppCore` в DTO.
   - `core/` — предметная логика без привязки к Tauri (`monitor`, `xray`, `links`, `AppCore`).
