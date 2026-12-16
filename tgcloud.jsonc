@@ -1,0 +1,7 @@
+{
+  "static": {
+    "source": "web/dist",
+    "spa": true,
+    "immutable": ["/assets/*"]
+  }
+}
