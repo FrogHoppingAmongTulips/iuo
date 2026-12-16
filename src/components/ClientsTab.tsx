@@ -196,18 +196,18 @@ export function ClientsTab({ server, onSelectQr }: ClientsTabProps) {
               type="text"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="Имя клиента (например, iPhone)"
+              placeholder="Новый клиент..."
               maxLength={48}
               disabled={creating}
-              className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/90 px-3 py-2 text-xs text-white placeholder-zinc-600 outline-none transition focus:border-[#3b6bff]"
+              className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/90 px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none transition focus:border-[#3b6bff]"
             />
             <button
               type="submit"
               disabled={creating || !newName.trim()}
-              className="flex shrink-0 items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-xs font-medium text-black transition hover:bg-zinc-200 active:scale-[0.98] disabled:opacity-40"
+              className="flex shrink-0 items-center gap-1 rounded-full bg-white px-3 py-2 text-xs font-medium text-black transition hover:bg-zinc-200 active:scale-[0.98] disabled:opacity-40"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>{creating ? "..." : "Создать"}</span>
+              <span>{creating ? "..." : "Добавить"}</span>
             </button>
           </form>
 
@@ -280,20 +280,22 @@ export function ClientsTab({ server, onSelectQr }: ClientsTabProps) {
           ) : (
             <>
               <div>
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#3b6bff]/45 bg-[#2e5bff]/18 text-sm font-semibold text-white">
+                <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#3b6bff]/45 bg-[#2e5bff]/18 text-sm font-semibold text-white">
                       {selectedClient.name.slice(0, 1).toUpperCase()}
                     </div>
-                    <div>
-                      <p className="mono-nums text-[10px] uppercase tracking-[0.2em] text-zinc-500">
+                    <div className="min-w-0">
+                      <p className="mono-nums truncate text-[10px] uppercase tracking-[0.2em] text-zinc-500">
                         002 // КЛЮЧИ ДОСТУПА · {server.name}
                       </p>
-                      <h2 className="text-base font-medium text-white">{selectedClient.name}</h2>
+                      <h2 className="truncate text-base font-medium text-white">
+                        {selectedClient.name}
+                      </h2>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex shrink-0 items-center gap-2">
                     {activeLinksData && activeLinksData.links.length > 0 && (
                       <button
                         type="button"
@@ -364,7 +366,7 @@ export function ClientsTab({ server, onSelectQr }: ClientsTabProps) {
                   </div>
                 ) : (
                   <div className="mt-5 grid grid-cols-12 gap-5">
-                    <div className="col-span-12 space-y-2.5 xl:col-span-7">
+                    <div className="col-span-12 space-y-2.5 md:col-span-7">
                       {activeLinksData.links.map((link) => {
                         const isSelectedProto = activeLink?.protocol === link.protocol;
                         const copyId = `${selectedClient.id}-${link.protocol}`;
@@ -432,7 +434,7 @@ export function ClientsTab({ server, onSelectQr }: ClientsTabProps) {
                       })}
                     </div>
 
-                    <div className="col-span-12 flex flex-col items-center justify-between rounded-2xl border border-white/10 bg-black/80 p-5 xl:col-span-5">
+                    <div className="col-span-12 flex flex-col items-center justify-between rounded-2xl border border-white/10 bg-black/80 p-5 md:col-span-5">
                       <div className="w-full text-center">
                         <p className="mono-nums text-[10px] uppercase tracking-[0.18em] text-zinc-500">
                           LIVE QR PREVIEW

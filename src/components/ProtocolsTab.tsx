@@ -101,12 +101,12 @@ export function ProtocolsTab({ server }: ProtocolsTabProps) {
       transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
       className="space-y-4"
     >
-      <div className="obsidian-card flex flex-wrap items-center justify-between gap-4 rounded-2xl px-5 py-4">
-        <div className="flex items-center gap-3.5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#2e5bff]/40 bg-[#2e5bff]/14">
+      <div className="obsidian-card flex items-center justify-between gap-4 rounded-2xl px-5 py-4">
+        <div className="flex min-w-0 flex-1 items-center gap-3.5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#2e5bff]/40 bg-[#2e5bff]/14">
             <Shield className="h-4 w-4 text-[#6b93ff]" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h2 className="text-sm font-medium text-white">Протоколы Xray-core по запросу</h2>
             <p className="mt-0.5 text-xs text-zinc-400">
               Включайте только нужные — ядро установится на VPS автоматически при первом запуске и
@@ -115,7 +115,7 @@ export function ProtocolsTab({ server }: ProtocolsTabProps) {
           </div>
         </div>
 
-        <div className="mono-nums flex items-center gap-2 rounded-full border border-white/10 bg-black/70 px-3.5 py-1.5 text-[11px] text-zinc-300">
+        <div className="mono-nums flex shrink-0 items-center gap-2 rounded-full border border-white/10 bg-black/70 px-3.5 py-1.5 text-[11px] text-zinc-300">
           <span
             className={`h-1.5 w-1.5 rounded-full ${
               activeCount > 0 ? "bg-[#4f7bff] shadow-[0_0_8px_#4f7bff]" : "bg-zinc-600"

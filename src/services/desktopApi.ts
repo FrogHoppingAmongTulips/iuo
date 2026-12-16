@@ -142,7 +142,12 @@ function createPreviewApi() {
       const clientsCount = (clientsByServer[id] ?? []).length;
       return {
         server: srv,
-        hostname: id === 1 ? "vps-frankfurt-01" : "vps-helsinki-02",
+        hostname:
+          id === 1
+            ? "vps-frankfurt-01"
+            : id === 2
+              ? "vps-helsinki-02"
+              : `vps-${srv.name.toLowerCase().replace(/[^a-z0-9-]+/g, "-")}`,
         uptime_seconds: 1_245_300,
         uptime_label: "14 д 9 ч 55 м",
         load_avg: [0.18, 0.24, 0.21],

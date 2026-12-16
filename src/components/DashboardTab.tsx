@@ -203,7 +203,7 @@ export function DashboardTab({
       )}
 
       <div className="grid grid-cols-12 gap-4">
-        <div className="col-span-12 xl:col-span-7">
+        <div className="col-span-12 lg:col-span-7">
           <IsometricRack
             server={server}
             servers={servers}
@@ -213,7 +213,7 @@ export function DashboardTab({
           />
         </div>
 
-        <div className="col-span-12 grid grid-cols-2 gap-3.5 xl:col-span-5">
+        <div className="col-span-12 grid grid-cols-2 gap-3.5 lg:col-span-5">
           <IndexedMetricCard
             index="001"
             icon={<Cpu className="h-3.5 w-3.5 text-[#6b93ff]" />}
@@ -256,7 +256,7 @@ export function DashboardTab({
       </div>
 
       <div className="grid grid-cols-12 gap-4">
-        <section className="obsidian-card col-span-12 flex flex-col rounded-2xl p-5 xl:col-span-5">
+        <section className="obsidian-card col-span-12 flex flex-col rounded-2xl p-5 lg:col-span-5">
           <div className="mb-4 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-[#6b93ff]" />
@@ -302,7 +302,7 @@ export function DashboardTab({
           )}
         </section>
 
-        <section className="obsidian-card col-span-12 flex flex-col rounded-2xl p-5 xl:col-span-7">
+        <section className="obsidian-card col-span-12 flex flex-col rounded-2xl p-5 lg:col-span-7">
           <div className="mb-3.5 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Radio className="h-4 w-4 text-[#6b93ff]" />
