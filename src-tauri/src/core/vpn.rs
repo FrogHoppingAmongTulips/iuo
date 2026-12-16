@@ -63,6 +63,7 @@ impl RoutingMode {
 #[derive(Debug, Clone, Serialize)]
 pub struct VpnStatus {
     pub connected: bool,
+    pub tunnel_healthy: bool,
     pub server_id: Option<i64>,
     pub server_name: Option<String>,
     pub protocol: Option<String>,
@@ -78,6 +79,7 @@ impl Default for VpnStatus {
     fn default() -> Self {
         Self {
             connected: false,
+            tunnel_healthy: false,
             server_id: None,
             server_name: None,
             protocol: None,
@@ -93,6 +95,7 @@ impl Default for VpnStatus {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct NetworkProbe {
+    pub healthy: bool,
     pub public_ip: Option<String>,
     pub latency_ms: Option<u64>,
 }
@@ -228,6 +231,7 @@ impl VpnManager {
         let probe = probe_via_proxy().await;
         let status = VpnStatus {
             connected: true,
+            tunnel_healthy: probe.healthy,
             server_id: Some(server.id),
             server_name: Some(server.name.clone()),
             protocol: Some(protocol.kind.as_str().to_string()),
@@ -275,12 +279,16 @@ impl VpnManager {
             };
             let public_ip = fetch_public_ip(false).await;
             NetworkProbe {
+                healthy: public_ip.is_some(),
                 public_ip,
                 latency_ms,
             }
         };
 
         let mut guard = self.runtime.lock().await;
+        if guard.status.connected {
+            guard.status.tunnel_healthy = probe.healthy;
+        }
         guard.status.public_ip = probe.public_ip.clone();
         guard.status.latency_ms = probe.latency_ms;
         probe
@@ -384,7 +392,12 @@ pub fn build_client_xray_config_json(
                 }
             }
         }),
-        (ProtocolKind::Hysteria2, ProtocolSettings::Hysteria2 { sni, .. }) => json!({
+        (
+            ProtocolKind::Hysteria2,
+            ProtocolSettings::Hysteria2 {
+                sni, cert_sha256, ..
+            },
+        ) => json!({
             "tag": "proxy",
             "protocol": "hysteria",
             "settings": {
@@ -398,7 +411,8 @@ pub fn build_client_xray_config_json(
                 "tlsSettings": {
                     "serverName": sni,
                     "alpn": ["h3"],
-                    "allowInsecure": true
+                    "pinnedPeerCertSha256": cert_sha256,
+                    "verifyPeerCertByName": sni
                 },
                 "hysteriaSettings": {
                     "version": 2,
@@ -592,8 +606,9 @@ async fn probe_via_proxy() -> NetworkProbe {
     let public_ip = fetch_public_ip(true).await;
     let latency_ms = public_ip
         .as_ref()
-        .map(|_| start.elapsed().as_millis() as u64);
+        .map(|_| (start.elapsed().as_millis() as u64).max(1));
     NetworkProbe {
+        healthy: public_ip.is_some(),
         public_ip,
         latency_ms,
     }
@@ -630,7 +645,7 @@ async fn measure_tcp_ping(host: &str, port: u16) -> Option<u64> {
     let start = Instant::now();
     let target = (host, port);
     match timeout(Duration::from_secs(4), TcpStream::connect(target)).await {
-        Ok(Ok(_)) => Some(start.elapsed().as_millis() as u64),
+        Ok(Ok(_)) => Some((start.elapsed().as_millis() as u64).max(1)),
         _ => None,
     }
 }
@@ -705,8 +720,17 @@ mod tests {
         )
         .unwrap();
         let parsed: Value = serde_json::from_str(&raw).unwrap();
+        assert!(!raw.contains("allowInsecure"));
         assert_eq!(parsed["outbounds"][0]["tag"], "direct");
         assert_eq!(parsed["outbounds"][1]["protocol"], "hysteria");
+        assert_eq!(
+            parsed["outbounds"][1]["streamSettings"]["tlsSettings"]["pinnedPeerCertSha256"],
+            "aa".repeat(32)
+        );
+        assert_eq!(
+            parsed["outbounds"][1]["streamSettings"]["tlsSettings"]["verifyPeerCertByName"],
+            DEFAULT_HY2_SNI
+        );
         assert_eq!(
             parsed["outbounds"][1]["streamSettings"]["hysteriaSettings"]["auth"],
             "secret-hy2-password"
