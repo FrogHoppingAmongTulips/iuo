@@ -1,25 +1,36 @@
 pub mod links;
 pub mod monitor;
+pub mod singbox;
 pub mod vpn;
+pub mod wireguard;
 pub mod xray;
 
-use crate::core::links::{ClientLink, build_client_links};
+use crate::core::links::{ClientLink, WireGuardClientData, build_client_links};
 use crate::core::monitor::{
     ListeningPort, MonitorError, ServerMetrics, ServiceStatus, collect_metrics,
-    find_port_conflicts, list_listening_ports, restart_xray,
+    find_port_conflicts, format_bytes, list_listening_ports, restart_xray,
+};
+use crate::core::singbox::SplitMode;
+use crate::core::vpn::SplitTunnelSettings;
+use crate::core::wireguard::{
+    WgPeerConfig, WireGuardError, allocate_client_ip, apply_wireguard_config,
+    build_wg_server_config, ensure_wireguard_installed, generate_wg_keypair, query_wg_peer_stats,
+    remove_wireguard,
 };
 use crate::core::xray::{
-    ActiveProtocolConfig, DEFAULT_HY2_SNI, DEFAULT_REALITY_SNI, HY2_CERT_PATH, HY2_KEY_PATH,
-    ProtocolKind, ProtocolSettings, XrayError, apply_xray_config, build_xray_config_json,
-    ensure_xray_installed, generate_random_hex, generate_reality_keypair, generate_self_signed_tls,
-    remove_hysteria_certs, set_tls_key_permissions, uninstall_xray_completely,
+    ActiveProtocolConfig, DEFAULT_HY2_SNI, DEFAULT_REALITY_SNI, DEFAULT_TROJAN_SNI, HY2_CERT_PATH,
+    HY2_KEY_PATH, ProtocolKind, ProtocolSettings, TROJAN_CERT_PATH, TROJAN_KEY_PATH, XrayError,
+    apply_xray_config, build_xray_config_json, ensure_xray_installed, generate_random_hex,
+    generate_reality_keypair, generate_self_signed_tls, query_xray_client_stats, remove_tls_certs,
+    set_tls_key_permissions, uninstall_xray_completely,
 };
 use crate::infra::crypto::{Crypto, CryptoError};
 use crate::infra::db::{
-    Database, DbError, NewServer, ServerProtocolRecord, ServerRecord, UiStateRecord,
-    UpsertProtocol, VpnClientRecord,
+    Database, DbError, NewServer, ServerProtocolRecord, ServerRecord, SplitTunnelConfigRecord,
+    SplitTunnelRuleRecord, UiStateRecord, UpsertProtocol, VpnClientRecord,
 };
 use crate::infra::ssh::{DEFAULT_CONNECT_TIMEOUT, RemoteExecutor, SshError, SshSession, SshTarget};
+use serde::Serialize;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -35,6 +46,8 @@ pub enum CoreError {
     Monitor(#[from] MonitorError),
     #[error("{0}")]
     Xray(#[from] XrayError),
+    #[error("{0}")]
+    WireGuard(#[from] WireGuardError),
     #[error("Server not found")]
     ServerNotFound,
     #[error("Client not found")]
@@ -62,6 +75,19 @@ pub struct ServerSummary {
     pub metrics: ServerMetrics,
     pub active_protocols: usize,
     pub clients_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ClientStatView {
+    pub client_id: i64,
+    pub uplink_bytes: i64,
+    pub downlink_bytes: i64,
+    pub total_bytes: i64,
+    pub uplink_label: String,
+    pub downlink_label: String,
+    pub total_label: String,
+    pub last_seen_at: Option<i64>,
+    pub created_at: i64,
 }
 
 #[derive(Clone)]
@@ -154,6 +180,7 @@ impl AppCore {
     pub async fn wipe_and_delete_server(&self, server_id: i64) -> Result<(), CoreError> {
         let server = self.get_server(server_id).await?;
         let session = self.connect_server(&server).await?;
+        let _ = remove_wireguard(&session).await;
         let wipe_res = uninstall_xray_completely(&session).await;
         if let Err(err) = wipe_res {
             let _ = session.close().await;
@@ -276,6 +303,59 @@ impl AppCore {
         let existing_records = self.db.list_protocols(server_id).await?;
         let session = self.connect_server(&server).await?;
 
+        if kind == ProtocolKind::WireGuard {
+            ensure_wireguard_installed(&session).await?;
+            let listening = list_listening_ports(&session).await?;
+            let preferred = existing.as_ref().map(|r| r.port as u16);
+            let port = match select_available_port(kind, preferred, &listening, &existing_records) {
+                Ok(port) => port,
+                Err(err) => {
+                    let _ = session.close().await;
+                    return Err(err);
+                }
+            };
+            let settings = match existing.as_ref() {
+                Some(rec) => self.decrypt_protocol_settings(rec)?,
+                None => {
+                    let kp = generate_wg_keypair(&session).await?;
+                    ProtocolSettings::WireGuard {
+                        server_private_key: kp.private_key,
+                        server_public_key: kp.public_key,
+                    }
+                }
+            };
+            let ProtocolSettings::WireGuard {
+                ref server_private_key,
+                ..
+            } = settings
+            else {
+                let _ = session.close().await;
+                return Err(CoreError::Validation("Invalid WireGuard settings".into()));
+            };
+
+            let clients = self.db.list_clients(server_id).await?;
+            let peers = self
+                .ensure_wg_keys_for_clients(&session, server_id, &clients)
+                .await?;
+            let wg_conf = build_wg_server_config(server_private_key, port, &peers);
+            let apply_res = apply_wireguard_config(&session, &wg_conf).await;
+            let _ = session.close().await;
+            apply_res?;
+
+            let json_settings = serde_json::to_string(&settings).map_err(XrayError::from)?;
+            let encrypted_settings = self.crypto.encrypt(&json_settings)?;
+            self.db
+                .upsert_protocol(UpsertProtocol {
+                    server_id,
+                    protocol: kind.as_str().to_string(),
+                    enabled: true,
+                    port: i64::from(port),
+                    encrypted_settings,
+                })
+                .await?;
+            return Ok(port);
+        }
+
         ensure_xray_installed(&session, kind == ProtocolKind::Hysteria2).await?;
         let listening = list_listening_ports(&session).await?;
         let preferred = existing.as_ref().map(|r| r.port as u16);
@@ -290,8 +370,17 @@ impl AppCore {
         let settings = match existing.as_ref() {
             Some(rec) => {
                 let decoded = self.decrypt_protocol_settings(rec)?;
-                if kind == ProtocolKind::Hysteria2 {
-                    let _ = set_tls_key_permissions(&session).await;
+                match kind {
+                    ProtocolKind::Hysteria2 => {
+                        let _ =
+                            set_tls_key_permissions(&session, HY2_CERT_PATH, HY2_KEY_PATH).await;
+                    }
+                    ProtocolKind::Trojan => {
+                        let _ =
+                            set_tls_key_permissions(&session, TROJAN_CERT_PATH, TROJAN_KEY_PATH)
+                                .await;
+                    }
+                    _ => {}
                 }
                 decoded
             }
@@ -309,9 +398,13 @@ impl AppCore {
             encrypted_settings: encrypted_settings.clone(),
         });
 
-        let active_configs = self.build_active_configs(&desired_records)?;
+        let active_xray: Vec<ActiveProtocolConfig> = self
+            .build_active_configs(&desired_records)?
+            .into_iter()
+            .filter(|cfg| cfg.kind.is_xray())
+            .collect();
         let clients = self.db.list_clients(server_id).await?;
-        let config_json = build_xray_config_json(&active_configs, &clients)?;
+        let config_json = build_xray_config_json(&active_xray, &clients)?;
         let apply_res = apply_xray_config(&session, &config_json, true).await;
         let _ = session.close().await;
         apply_res?;
@@ -335,17 +428,38 @@ impl AppCore {
         kind: ProtocolKind,
     ) -> Result<(), CoreError> {
         let server = self.get_server(server_id).await?;
+        let session = self.connect_server(&server).await?;
+
+        if kind == ProtocolKind::WireGuard {
+            let res = remove_wireguard(&session).await;
+            let _ = session.close().await;
+            res?;
+            self.db.delete_protocol(server_id, kind.as_str()).await?;
+            return Ok(());
+        }
+
         let mut desired_records = self.db.list_protocols(server_id).await?;
         desired_records.retain(|r| r.protocol != kind.as_str());
 
-        let active_configs = self.build_active_configs(&desired_records)?;
+        let active_xray: Vec<ActiveProtocolConfig> = self
+            .build_active_configs(&desired_records)?
+            .into_iter()
+            .filter(|cfg| cfg.kind.is_xray())
+            .collect();
         let clients = self.db.list_clients(server_id).await?;
-        let config_json = build_xray_config_json(&active_configs, &clients)?;
+        let config_json = build_xray_config_json(&active_xray, &clients)?;
 
-        let session = self.connect_server(&server).await?;
-        let apply_res = apply_xray_config(&session, &config_json, !active_configs.is_empty()).await;
-        if apply_res.is_ok() && kind == ProtocolKind::Hysteria2 {
-            let _ = remove_hysteria_certs(&session).await;
+        let apply_res = apply_xray_config(&session, &config_json, !active_xray.is_empty()).await;
+        if apply_res.is_ok() {
+            match kind {
+                ProtocolKind::Hysteria2 => {
+                    let _ = remove_tls_certs(&session, HY2_CERT_PATH, HY2_KEY_PATH).await;
+                }
+                ProtocolKind::Trojan => {
+                    let _ = remove_tls_certs(&session, TROJAN_CERT_PATH, TROJAN_KEY_PATH).await;
+                }
+                _ => {}
+            }
         }
         let _ = session.close().await;
         apply_res?;
@@ -374,7 +488,7 @@ impl AppCore {
             .create_client(server_id, name, &uuid, &hy2_password)
             .await?;
 
-        if let Err(err) = self.sync_server_xray(&server).await {
+        if let Err(err) = self.sync_server_services(&server).await {
             let _ = self.db.delete_client(client.id).await;
             return Err(err);
         }
@@ -386,7 +500,7 @@ impl AppCore {
         let server = self.get_server(server_id).await?;
         let deleted = self.db.delete_client(client_id).await?;
         if deleted {
-            self.sync_server_xray(&server).await?;
+            self.sync_server_services(&server).await?;
         }
         Ok(deleted)
     }
@@ -402,6 +516,70 @@ impl AppCore {
             .ok_or(CoreError::ClientNotFound)
     }
 
+    pub async fn fetch_server_client_stats(
+        &self,
+        server_id: i64,
+    ) -> Result<Vec<ClientStatView>, CoreError> {
+        let server = self.get_server(server_id).await?;
+        let clients = self.db.list_clients(server_id).await?;
+        if clients.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let (xray_stats, wg_stats) = match self.connect_server(&server).await {
+            Ok(session) => {
+                let x = query_xray_client_stats(&session).await;
+                let w = query_wg_peer_stats(&session).await;
+                let _ = session.close().await;
+                (x, w)
+            }
+            Err(_) => (Default::default(), Default::default()),
+        };
+
+        let wg_keys = self.db.list_client_wg_keys_for_server(server_id).await?;
+        let mut out = Vec::with_capacity(clients.len());
+
+        for client in clients {
+            let x_traffic = xray_stats.get(&client.id).cloned().unwrap_or_default();
+            let mut total_cur_up = x_traffic.uplink_bytes;
+            let mut total_cur_down = x_traffic.downlink_bytes;
+            let mut wg_seen: Option<i64> = None;
+
+            if let Some(wg_rec) = wg_keys.iter().find(|k| k.client_id == client.id)
+                && let Some(peer) = wg_stats.get(&wg_rec.public_key)
+            {
+                total_cur_up = total_cur_up.saturating_add(peer.rx_bytes);
+                total_cur_down = total_cur_down.saturating_add(peer.tx_bytes);
+                wg_seen = peer.latest_handshake;
+            }
+
+            let saved = self
+                .db
+                .record_client_traffic_snapshot(client.id, total_cur_up, total_cur_down, false)
+                .await?;
+            let last_seen = match (saved.last_seen_at, wg_seen) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                (None, None) => None,
+            };
+            let total_bytes = saved.uplink_bytes.saturating_add(saved.downlink_bytes);
+            out.push(ClientStatView {
+                client_id: client.id,
+                uplink_bytes: saved.uplink_bytes,
+                downlink_bytes: saved.downlink_bytes,
+                total_bytes,
+                uplink_label: format_bytes(saved.uplink_bytes.max(0) as u64),
+                downlink_label: format_bytes(saved.downlink_bytes.max(0) as u64),
+                total_label: format_bytes(total_bytes.max(0) as u64),
+                last_seen_at: last_seen,
+                created_at: client.created_at,
+            });
+        }
+
+        Ok(out)
+    }
+
     pub async fn build_links_for_client(
         &self,
         server_id: i64,
@@ -411,7 +589,14 @@ impl AppCore {
         let client = self.get_client(client_id).await?;
         let records = self.db.list_protocols(server_id).await?;
         let active = self.build_active_configs(&records)?;
-        let links = build_client_links(&server.name, &server.host, &client, &active);
+        let wg_data = self.decrypt_client_wg_key(client.id).await?;
+        let links = build_client_links(
+            &server.name,
+            &server.host,
+            &client,
+            &active,
+            wg_data.as_ref(),
+        );
         Ok((server, client, links))
     }
 
@@ -419,7 +604,15 @@ impl AppCore {
         &self,
         server_id: i64,
         preferred_protocol: Option<ProtocolKind>,
-    ) -> Result<(ServerRecord, ActiveProtocolConfig, VpnClientRecord), CoreError> {
+    ) -> Result<
+        (
+            ServerRecord,
+            ActiveProtocolConfig,
+            VpnClientRecord,
+            Option<WireGuardClientData>,
+        ),
+        CoreError,
+    > {
         let server = self.get_server(server_id).await?;
         let records = self.db.list_protocols(server_id).await?;
         let active = self.build_active_configs(&records)?;
@@ -453,22 +646,174 @@ impl AppCore {
             None => self.create_client(server_id, "iuo-desktop").await?,
         };
 
-        Ok((server, selected, client))
+        let wg_data = if selected.kind == ProtocolKind::WireGuard {
+            self.decrypt_client_wg_key(client.id).await?
+        } else {
+            None
+        };
+
+        Ok((server, selected, client, wg_data))
     }
 
-    async fn sync_server_xray(&self, server: &ServerRecord) -> Result<(), CoreError> {
+    pub async fn get_split_tunnel_settings(&self) -> Result<SplitTunnelSettings, CoreError> {
+        let cfg = self.db.get_split_tunnel_config().await?;
+        let rules = self.db.list_split_tunnel_rules().await?;
+        let mut domains = Vec::new();
+        let mut apps = Vec::new();
+        for rule in rules {
+            if rule.kind == "app" {
+                apps.push(rule.value);
+            } else {
+                domains.push(rule.value);
+            }
+        }
+        Ok(SplitTunnelSettings {
+            enabled: cfg.enabled != 0,
+            mode: Some(SplitMode::parse(&cfg.mode)),
+            use_tun: cfg.use_tun != 0,
+            domains,
+            apps,
+        })
+    }
+
+    pub async fn get_split_tunnel_full(
+        &self,
+    ) -> Result<(SplitTunnelConfigRecord, Vec<SplitTunnelRuleRecord>), CoreError> {
+        let cfg = self.db.get_split_tunnel_config().await?;
+        let rules = self.db.list_split_tunnel_rules().await?;
+        Ok((cfg, rules))
+    }
+
+    pub async fn set_split_tunnel_config(
+        &self,
+        enabled: bool,
+        mode: &str,
+        use_tun: bool,
+    ) -> Result<SplitTunnelConfigRecord, CoreError> {
+        Ok(self
+            .db
+            .set_split_tunnel_config(enabled, mode, use_tun)
+            .await?)
+    }
+
+    pub async fn add_split_tunnel_rule(
+        &self,
+        kind: &str,
+        value: &str,
+        display_name: &str,
+    ) -> Result<SplitTunnelRuleRecord, CoreError> {
+        let norm_kind = if kind == "app" { "app" } else { "domain" };
+        let clean_val = value.trim();
+        let clean_name = display_name.trim();
+        if clean_val.is_empty() {
+            return Err(CoreError::Validation("Rule value cannot be empty".into()));
+        }
+        let label = if clean_name.is_empty() {
+            clean_val
+        } else {
+            clean_name
+        };
+        Ok(self
+            .db
+            .add_split_tunnel_rule(norm_kind, clean_val, label)
+            .await?)
+    }
+
+    pub async fn delete_split_tunnel_rule(&self, id: i64) -> Result<bool, CoreError> {
+        Ok(self.db.delete_split_tunnel_rule(id).await?)
+    }
+
+    async fn sync_server_services(&self, server: &ServerRecord) -> Result<(), CoreError> {
         let records = self.db.list_protocols(server.id).await?;
         let active = self.build_active_configs(&records)?;
         if active.is_empty() {
             return Ok(());
         }
+
         let clients = self.db.list_clients(server.id).await?;
-        let config_json = build_xray_config_json(&active, &clients)?;
         let session = self.connect_server(server).await?;
-        let result = apply_xray_config(&session, &config_json, true).await;
+
+        let active_xray: Vec<ActiveProtocolConfig> = active
+            .iter()
+            .filter(|c| c.kind.is_xray())
+            .cloned()
+            .collect();
+        if !active_xray.is_empty() {
+            let config_json = build_xray_config_json(&active_xray, &clients)?;
+            if let Err(err) = apply_xray_config(&session, &config_json, true).await {
+                let _ = session.close().await;
+                return Err(err.into());
+            }
+        }
+
+        if let Some(wg_cfg) = active.iter().find(|c| c.kind == ProtocolKind::WireGuard)
+            && let ProtocolSettings::WireGuard {
+                ref server_private_key,
+                ..
+            } = wg_cfg.settings
+        {
+            let peers = self
+                .ensure_wg_keys_for_clients(&session, server.id, &clients)
+                .await?;
+            let wg_text = build_wg_server_config(server_private_key, wg_cfg.port, &peers);
+            let res = apply_wireguard_config(&session, &wg_text).await;
+            if let Err(err) = res {
+                let _ = session.close().await;
+                return Err(err.into());
+            }
+        }
+
         let _ = session.close().await;
-        result?;
         Ok(())
+    }
+
+    async fn ensure_wg_keys_for_clients<E: RemoteExecutor>(
+        &self,
+        executor: &E,
+        server_id: i64,
+        clients: &[VpnClientRecord],
+    ) -> Result<Vec<WgPeerConfig>, CoreError> {
+        let existing_keys = self.db.list_client_wg_keys_for_server(server_id).await?;
+        let mut used_ips: Vec<String> =
+            existing_keys.iter().map(|k| k.ip_address.clone()).collect();
+        let mut peers = Vec::with_capacity(clients.len());
+
+        for client in clients {
+            if let Some(rec) = existing_keys.iter().find(|k| k.client_id == client.id) {
+                peers.push(WgPeerConfig {
+                    public_key: rec.public_key.clone(),
+                    ip_address: rec.ip_address.clone(),
+                });
+            } else {
+                let kp = generate_wg_keypair(executor).await?;
+                let ip = allocate_client_ip(&used_ips);
+                used_ips.push(ip.clone());
+                let enc_priv = self.crypto.encrypt(&kp.private_key)?;
+                self.db
+                    .upsert_client_wg_key(client.id, &enc_priv, &kp.public_key, &ip)
+                    .await?;
+                peers.push(WgPeerConfig {
+                    public_key: kp.public_key,
+                    ip_address: ip,
+                });
+            }
+        }
+
+        Ok(peers)
+    }
+
+    async fn decrypt_client_wg_key(
+        &self,
+        client_id: i64,
+    ) -> Result<Option<WireGuardClientData>, CoreError> {
+        let Some(rec) = self.db.get_client_wg_key(client_id).await? else {
+            return Ok(None);
+        };
+        let private_key = self.crypto.decrypt(&rec.encrypted_private_key)?;
+        Ok(Some(WireGuardClientData {
+            private_key,
+            ip_address: rec.ip_address,
+        }))
     }
 
     async fn connect_server(&self, server: &ServerRecord) -> Result<SshSession, CoreError> {
@@ -505,6 +850,7 @@ impl AppCore {
                     sni: DEFAULT_REALITY_SNI.to_string(),
                     dest: format!("{DEFAULT_REALITY_SNI}:443"),
                     xhttp_path: None,
+                    grpc_service_name: None,
                 })
             }
             ProtocolKind::VlessXhttp => {
@@ -516,6 +862,19 @@ impl AppCore {
                     sni: DEFAULT_REALITY_SNI.to_string(),
                     dest: format!("{DEFAULT_REALITY_SNI}:443"),
                     xhttp_path: Some(format!("/ray_{}", generate_random_hex(6))),
+                    grpc_service_name: None,
+                })
+            }
+            ProtocolKind::VlessGrpc => {
+                let keys = generate_reality_keypair(executor).await?;
+                Ok(ProtocolSettings::VlessReality {
+                    private_key: keys.private_key,
+                    public_key: keys.public_key,
+                    short_id: generate_random_hex(8),
+                    sni: DEFAULT_REALITY_SNI.to_string(),
+                    dest: format!("{DEFAULT_REALITY_SNI}:443"),
+                    xhttp_path: None,
+                    grpc_service_name: Some(format!("grpc_{}", generate_random_hex(5))),
                 })
             }
             ProtocolKind::Hysteria2 => {
@@ -526,12 +885,35 @@ impl AppCore {
                 executor
                     .write_file_atomic(HY2_KEY_PATH, tls.key_pem.as_bytes(), "600")
                     .await?;
-                set_tls_key_permissions(executor).await?;
+                set_tls_key_permissions(executor, HY2_CERT_PATH, HY2_KEY_PATH).await?;
                 Ok(ProtocolSettings::Hysteria2 {
                     sni: DEFAULT_HY2_SNI.to_string(),
                     cert_path: HY2_CERT_PATH.to_string(),
                     key_path: HY2_KEY_PATH.to_string(),
                     cert_sha256: tls.sha256_pin,
+                })
+            }
+            ProtocolKind::Trojan => {
+                let tls = generate_self_signed_tls(DEFAULT_TROJAN_SNI)?;
+                executor
+                    .write_file_atomic(TROJAN_CERT_PATH, tls.cert_pem.as_bytes(), "644")
+                    .await?;
+                executor
+                    .write_file_atomic(TROJAN_KEY_PATH, tls.key_pem.as_bytes(), "600")
+                    .await?;
+                set_tls_key_permissions(executor, TROJAN_CERT_PATH, TROJAN_KEY_PATH).await?;
+                Ok(ProtocolSettings::Trojan {
+                    sni: DEFAULT_TROJAN_SNI.to_string(),
+                    cert_path: TROJAN_CERT_PATH.to_string(),
+                    key_path: TROJAN_KEY_PATH.to_string(),
+                    cert_sha256: tls.sha256_pin,
+                })
+            }
+            ProtocolKind::WireGuard => {
+                let kp = generate_wg_keypair(executor).await?;
+                Ok(ProtocolSettings::WireGuard {
+                    server_private_key: kp.private_key,
+                    server_public_key: kp.public_key,
                 })
             }
         }
@@ -603,7 +985,7 @@ pub fn select_available_port(
 
         let external_conflict = find_port_conflicts(listening, port, proto)
             .into_iter()
-            .find(|c| c.process != "xray");
+            .find(|c| c.process != "xray" && (kind != ProtocolKind::WireGuard || c.process != "—"));
         if let Some(conflict) = external_conflict {
             if last_conflict.is_none() {
                 last_conflict = Some((port, conflict.process.clone()));

@@ -42,6 +42,39 @@ pub struct VpnClientRecord {
     pub uuid: String,
     pub hy2_password: String,
     pub enabled: i64,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct ClientStatsRecord {
+    pub uplink_bytes: i64,
+    pub downlink_bytes: i64,
+    pub last_xray_up: i64,
+    pub last_xray_down: i64,
+    pub last_seen_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct ClientWgKeyRecord {
+    pub client_id: i64,
+    pub encrypted_private_key: String,
+    pub public_key: String,
+    pub ip_address: String,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct SplitTunnelConfigRecord {
+    pub enabled: i64,
+    pub mode: String,
+    pub use_tun: i64,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct SplitTunnelRuleRecord {
+    pub id: i64,
+    pub kind: String,
+    pub value: String,
+    pub display_name: String,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -254,7 +287,7 @@ impl Database {
 
     pub async fn get_client(&self, id: i64) -> Result<Option<VpnClientRecord>, DbError> {
         let row = sqlx::query_as::<_, VpnClientRecord>(
-            "SELECT id, server_id, name, uuid, hy2_password, enabled
+            "SELECT id, server_id, name, uuid, hy2_password, enabled, created_at
              FROM vpn_clients
              WHERE id = ?1",
         )
@@ -266,7 +299,7 @@ impl Database {
 
     pub async fn list_clients(&self, server_id: i64) -> Result<Vec<VpnClientRecord>, DbError> {
         let rows = sqlx::query_as::<_, VpnClientRecord>(
-            "SELECT id, server_id, name, uuid, hy2_password, enabled
+            "SELECT id, server_id, name, uuid, hy2_password, enabled, created_at
              FROM vpn_clients
              WHERE server_id = ?1
              ORDER BY id ASC",
@@ -279,6 +312,237 @@ impl Database {
 
     pub async fn delete_client(&self, id: i64) -> Result<bool, DbError> {
         let res = sqlx::query("DELETE FROM vpn_clients WHERE id = ?1")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(res.rows_affected() > 0)
+    }
+
+    pub async fn get_client_stats(
+        &self,
+        client_id: i64,
+    ) -> Result<Option<ClientStatsRecord>, DbError> {
+        let row = sqlx::query_as::<_, ClientStatsRecord>(
+            "SELECT uplink_bytes, downlink_bytes, last_xray_up, last_xray_down, last_seen_at
+             FROM client_stats
+             WHERE client_id = ?1",
+        )
+        .bind(client_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row)
+    }
+
+    pub async fn record_client_traffic_snapshot(
+        &self,
+        client_id: i64,
+        current_up: i64,
+        current_down: i64,
+        is_online: bool,
+    ) -> Result<ClientStatsRecord, DbError> {
+        let now = unix_now();
+        let existing = self.get_client_stats(client_id).await?;
+        let (prev_up, prev_down, prev_last_up, prev_last_down, prev_seen) = match existing {
+            Some(rec) => (
+                rec.uplink_bytes,
+                rec.downlink_bytes,
+                rec.last_xray_up,
+                rec.last_xray_down,
+                rec.last_seen_at,
+            ),
+            None => (0, 0, 0, 0, None),
+        };
+
+        let delta_up = if current_up >= prev_last_up {
+            current_up - prev_last_up
+        } else {
+            current_up
+        };
+        let delta_down = if current_down >= prev_last_down {
+            current_down - prev_last_down
+        } else {
+            current_down
+        };
+
+        let total_up = prev_up.saturating_add(delta_up.max(0));
+        let total_down = prev_down.saturating_add(delta_down.max(0));
+        let last_seen = if is_online || delta_up > 0 || delta_down > 0 {
+            Some(now)
+        } else {
+            prev_seen
+        };
+
+        sqlx::query(
+            "INSERT INTO client_stats (client_id, uplink_bytes, downlink_bytes, last_xray_up, last_xray_down, last_seen_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(client_id) DO UPDATE SET
+                 uplink_bytes = excluded.uplink_bytes,
+                 downlink_bytes = excluded.downlink_bytes,
+                 last_xray_up = excluded.last_xray_up,
+                 last_xray_down = excluded.last_xray_down,
+                 last_seen_at = excluded.last_seen_at,
+                 updated_at = excluded.updated_at",
+        )
+        .bind(client_id)
+        .bind(total_up)
+        .bind(total_down)
+        .bind(current_up.max(0))
+        .bind(current_down.max(0))
+        .bind(last_seen)
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+
+        self.get_client_stats(client_id)
+            .await?
+            .ok_or_else(|| DbError::Sqlx(sqlx::Error::RowNotFound))
+    }
+
+    pub async fn upsert_client_wg_key(
+        &self,
+        client_id: i64,
+        encrypted_private_key: &str,
+        public_key: &str,
+        ip_address: &str,
+    ) -> Result<ClientWgKeyRecord, DbError> {
+        sqlx::query(
+            "INSERT INTO client_wg_keys (client_id, encrypted_private_key, public_key, ip_address)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(client_id) DO UPDATE SET
+                 encrypted_private_key = excluded.encrypted_private_key,
+                 public_key = excluded.public_key,
+                 ip_address = excluded.ip_address",
+        )
+        .bind(client_id)
+        .bind(encrypted_private_key)
+        .bind(public_key)
+        .bind(ip_address)
+        .execute(&self.pool)
+        .await?;
+        self.get_client_wg_key(client_id)
+            .await?
+            .ok_or_else(|| DbError::Sqlx(sqlx::Error::RowNotFound))
+    }
+
+    pub async fn get_client_wg_key(
+        &self,
+        client_id: i64,
+    ) -> Result<Option<ClientWgKeyRecord>, DbError> {
+        let row = sqlx::query_as::<_, ClientWgKeyRecord>(
+            "SELECT client_id, encrypted_private_key, public_key, ip_address
+             FROM client_wg_keys
+             WHERE client_id = ?1",
+        )
+        .bind(client_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row)
+    }
+
+    pub async fn list_client_wg_keys_for_server(
+        &self,
+        server_id: i64,
+    ) -> Result<Vec<ClientWgKeyRecord>, DbError> {
+        let rows = sqlx::query_as::<_, ClientWgKeyRecord>(
+            "SELECT k.client_id, k.encrypted_private_key, k.public_key, k.ip_address
+             FROM client_wg_keys k
+             INNER JOIN vpn_clients c ON c.id = k.client_id
+             WHERE c.server_id = ?1
+             ORDER BY k.client_id ASC",
+        )
+        .bind(server_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+
+    pub async fn get_split_tunnel_config(&self) -> Result<SplitTunnelConfigRecord, DbError> {
+        let row = sqlx::query_as::<_, SplitTunnelConfigRecord>(
+            "SELECT enabled, mode, use_tun
+             FROM split_tunnel_config
+             WHERE profile_key = ?1",
+        )
+        .bind(DEFAULT_PROFILE_KEY)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.unwrap_or(SplitTunnelConfigRecord {
+            enabled: 0,
+            mode: "bypass".to_string(),
+            use_tun: 0,
+        }))
+    }
+
+    pub async fn set_split_tunnel_config(
+        &self,
+        enabled: bool,
+        mode: &str,
+        use_tun: bool,
+    ) -> Result<SplitTunnelConfigRecord, DbError> {
+        let now = unix_now();
+        let norm_mode = if mode == "only" { "only" } else { "bypass" };
+        sqlx::query(
+            "INSERT INTO split_tunnel_config (profile_key, enabled, mode, use_tun, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(profile_key) DO UPDATE SET
+                 enabled = excluded.enabled,
+                 mode = excluded.mode,
+                 use_tun = excluded.use_tun,
+                 updated_at = excluded.updated_at",
+        )
+        .bind(DEFAULT_PROFILE_KEY)
+        .bind(i64::from(enabled))
+        .bind(norm_mode)
+        .bind(i64::from(use_tun))
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+        self.get_split_tunnel_config().await
+    }
+
+    pub async fn list_split_tunnel_rules(&self) -> Result<Vec<SplitTunnelRuleRecord>, DbError> {
+        let rows = sqlx::query_as::<_, SplitTunnelRuleRecord>(
+            "SELECT id, kind, value, display_name
+             FROM split_tunnel_rules
+             ORDER BY id ASC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows)
+    }
+
+    pub async fn add_split_tunnel_rule(
+        &self,
+        kind: &str,
+        value: &str,
+        display_name: &str,
+    ) -> Result<SplitTunnelRuleRecord, DbError> {
+        let now = unix_now();
+        sqlx::query(
+            "INSERT INTO split_tunnel_rules (kind, value, display_name, created_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(kind, value) DO UPDATE SET display_name = excluded.display_name",
+        )
+        .bind(kind)
+        .bind(value)
+        .bind(display_name)
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+
+        let row = sqlx::query_as::<_, SplitTunnelRuleRecord>(
+            "SELECT id, kind, value, display_name
+             FROM split_tunnel_rules
+             WHERE kind = ?1 AND value = ?2",
+        )
+        .bind(kind)
+        .bind(value)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(row)
+    }
+
+    pub async fn delete_split_tunnel_rule(&self, id: i64) -> Result<bool, DbError> {
+        let res = sqlx::query("DELETE FROM split_tunnel_rules WHERE id = ?1")
             .bind(id)
             .execute(&self.pool)
             .await?;
@@ -373,16 +637,16 @@ mod tests {
         assert_eq!(proto.enabled, 1);
 
         let client = db
-            .create_client(server.id, "Максим", "uuid-1", "pass-1")
+            .create_client(server.id, "Max", "uuid-1", "pass-1")
             .await
             .unwrap();
-        assert_eq!(client.name, "Максим");
+        assert_eq!(client.name, "Max");
         assert_eq!(db.list_clients(server.id).await.unwrap().len(), 1);
 
-        db.set_ui_state(Some(server.id), "protocols").await.unwrap();
+        db.set_ui_state(Some(server.id), "servers").await.unwrap();
         let state = db.get_ui_state().await.unwrap().unwrap();
         assert_eq!(state.active_server_id, Some(server.id));
-        assert_eq!(state.active_screen, "protocols");
+        assert_eq!(state.active_screen, "servers");
 
         assert!(db.delete_server(server.id).await.unwrap());
         assert!(db.list_protocols(server.id).await.unwrap().is_empty());
@@ -445,5 +709,56 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[tokio::test]
+    async fn accumulates_client_stats_across_xray_restart_and_stores_rules() {
+        let db = test_db().await;
+        let server = db
+            .create_server(NewServer {
+                name: "DE-2".into(),
+                host: "198.51.100.40".into(),
+                port: 22,
+                username: "root".into(),
+                encrypted_private_key: "enc".into(),
+                public_key: "ssh-ed25519 AAAA test".into(),
+                host_fingerprint: None,
+            })
+            .await
+            .unwrap();
+        let client = db
+            .create_client(server.id, "MacBook", "uuid-3", "pass-3")
+            .await
+            .unwrap();
+
+        let s1 = db
+            .record_client_traffic_snapshot(client.id, 1000, 5000, true)
+            .await
+            .unwrap();
+        assert_eq!(s1.uplink_bytes, 1000);
+        assert_eq!(s1.downlink_bytes, 5000);
+        assert!(s1.last_seen_at.is_some());
+
+        let s2 = db
+            .record_client_traffic_snapshot(client.id, 400, 1200, false)
+            .await
+            .unwrap();
+        assert_eq!(s2.uplink_bytes, 1400);
+        assert_eq!(s2.downlink_bytes, 6200);
+
+        let cfg = db
+            .set_split_tunnel_config(true, "only", true)
+            .await
+            .unwrap();
+        assert_eq!(cfg.enabled, 1);
+        assert_eq!(cfg.mode, "only");
+        assert_eq!(cfg.use_tun, 1);
+
+        let rule = db
+            .add_split_tunnel_rule("domain", ".ru", ".ru")
+            .await
+            .unwrap();
+        assert_eq!(db.list_split_tunnel_rules().await.unwrap().len(), 1);
+        assert!(db.delete_split_tunnel_rule(rule.id).await.unwrap());
     }
 }

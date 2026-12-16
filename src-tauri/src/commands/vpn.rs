@@ -28,10 +28,18 @@ pub async fn connect_vpn(
         .map(RoutingMode::parse)
         .unwrap_or(RoutingMode::Global);
 
-    let (server, active_proto, client) =
+    let (server, active_proto, client, wg_client) =
         core.prepare_vpn_connection(server_id, parsed_proto).await?;
+    let split = core.get_split_tunnel_settings().await?;
     let status = vpn
-        .connect(&server, &active_proto, &client, mode)
+        .connect(
+            &server,
+            &active_proto,
+            &client,
+            wg_client.as_ref(),
+            mode,
+            &split,
+        )
         .await
         .map_err(|err| AppError::from(err.to_string()))?;
     Ok(status)

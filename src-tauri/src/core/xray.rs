@@ -7,15 +7,20 @@ use rcgen::generate_simple_self_signed;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::time::Duration;
 use thiserror::Error;
 
 pub const XRAY_BIN_PATH: &str = "/usr/local/bin/xray";
 pub const XRAY_NEXT_CONFIG_PATH: &str = "/usr/local/etc/xray/config.next.json";
+pub const XRAY_API_ADDR: &str = "127.0.0.1:10085";
 pub const HY2_CERT_PATH: &str = "/usr/local/etc/xray/certs/hy2.crt";
 pub const HY2_KEY_PATH: &str = "/usr/local/etc/xray/certs/hy2.key";
+pub const TROJAN_CERT_PATH: &str = "/usr/local/etc/xray/certs/trojan.crt";
+pub const TROJAN_KEY_PATH: &str = "/usr/local/etc/xray/certs/trojan.key";
 pub const DEFAULT_REALITY_SNI: &str = "www.microsoft.com";
 pub const DEFAULT_HY2_SNI: &str = "cloudflare-dns.com";
+pub const DEFAULT_TROJAN_SNI: &str = "www.cloudflare.com";
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(180);
 
 #[derive(Debug, Error)]
@@ -26,7 +31,7 @@ pub enum XrayError {
     InstallFailed(String),
     #[error("Failed to generate REALITY keys: {0}")]
     KeygenFailed(String),
-    #[error("Failed to generate Hysteria 2 TLS certificate: {0}")]
+    #[error("Failed to generate TLS certificate: {0}")]
     CertFailed(String),
     #[error("Xray config validation failed: {0}")]
     ValidationFailed(String),
@@ -40,21 +45,30 @@ pub enum XrayError {
 pub enum ProtocolKind {
     VlessVision,
     VlessXhttp,
+    VlessGrpc,
     Hysteria2,
+    Trojan,
+    WireGuard,
 }
 
 impl ProtocolKind {
-    pub const ALL: [ProtocolKind; 3] = [
+    pub const ALL: [ProtocolKind; 6] = [
         ProtocolKind::VlessVision,
         ProtocolKind::VlessXhttp,
+        ProtocolKind::VlessGrpc,
         ProtocolKind::Hysteria2,
+        ProtocolKind::Trojan,
+        ProtocolKind::WireGuard,
     ];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::VlessVision => "vless_vision",
             Self::VlessXhttp => "vless_xhttp",
+            Self::VlessGrpc => "vless_grpc",
             Self::Hysteria2 => "hysteria2",
+            Self::Trojan => "trojan",
+            Self::WireGuard => "wireguard",
         }
     }
 
@@ -62,7 +76,10 @@ impl ProtocolKind {
         match raw {
             "vless_vision" => Some(Self::VlessVision),
             "vless_xhttp" => Some(Self::VlessXhttp),
+            "vless_grpc" => Some(Self::VlessGrpc),
             "hysteria2" => Some(Self::Hysteria2),
+            "trojan" => Some(Self::Trojan),
+            "wireguard" => Some(Self::WireGuard),
             _ => None,
         }
     }
@@ -71,7 +88,10 @@ impl ProtocolKind {
         match self {
             Self::VlessVision => "VLESS REALITY Vision",
             Self::VlessXhttp => "VLESS REALITY XHTTP",
+            Self::VlessGrpc => "VLESS REALITY gRPC",
             Self::Hysteria2 => "Hysteria 2",
+            Self::Trojan => "Trojan TLS",
+            Self::WireGuard => "WireGuard",
         }
     }
 
@@ -79,7 +99,10 @@ impl ProtocolKind {
         match self {
             Self::VlessVision => 443,
             Self::VlessXhttp => 8443,
+            Self::VlessGrpc => 2053,
             Self::Hysteria2 => 443,
+            Self::Trojan => 8444,
+            Self::WireGuard => 51820,
         }
     }
 
@@ -87,15 +110,22 @@ impl ProtocolKind {
         match self {
             Self::VlessVision => &[443, 2053, 2083, 2087],
             Self::VlessXhttp => &[8443, 2096, 2087, 2053],
+            Self::VlessGrpc => &[2053, 2083, 2087, 2096, 8445],
             Self::Hysteria2 => &[443, 8443, 2053, 2083, 2096],
+            Self::Trojan => &[8444, 2083, 2087, 2096, 9443],
+            Self::WireGuard => &[51820, 51821, 51822, 4500],
         }
     }
 
     pub fn transport_proto(self) -> &'static str {
         match self {
-            Self::VlessVision | Self::VlessXhttp => "tcp",
-            Self::Hysteria2 => "udp",
+            Self::VlessVision | Self::VlessXhttp | Self::VlessGrpc | Self::Trojan => "tcp",
+            Self::Hysteria2 | Self::WireGuard => "udp",
         }
+    }
+
+    pub fn is_xray(self) -> bool {
+        !matches!(self, Self::WireGuard)
     }
 }
 
@@ -108,13 +138,26 @@ pub enum ProtocolSettings {
         short_id: String,
         sni: String,
         dest: String,
+        #[serde(default)]
         xhttp_path: Option<String>,
+        #[serde(default)]
+        grpc_service_name: Option<String>,
     },
     Hysteria2 {
         sni: String,
         cert_path: String,
         key_path: String,
         cert_sha256: String,
+    },
+    Trojan {
+        sni: String,
+        cert_path: String,
+        key_path: String,
+        cert_sha256: String,
+    },
+    WireGuard {
+        server_private_key: String,
+        server_public_key: String,
     },
 }
 
@@ -136,6 +179,12 @@ pub struct SelfSignedTls {
     pub cert_pem: String,
     pub key_pem: String,
     pub sha256_pin: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct XrayClientTraffic {
+    pub uplink_bytes: i64,
+    pub downlink_bytes: i64,
 }
 
 pub async fn ensure_xray_installed<E: RemoteExecutor>(
@@ -172,7 +221,7 @@ pub async fn ensure_xray_installed<E: RemoteExecutor>(
         .await?;
     if !verify.success() || verify.stdout.trim().is_empty() {
         return Err(XrayError::InstallFailed(
-            "бинарный файл Xray не найден после установки".into(),
+            "Xray binary not found after installation".into(),
         ));
     }
     Ok(verify.stdout.trim().to_string())
@@ -214,7 +263,7 @@ pub fn parse_x25519_output(raw: &str) -> Result<RealityKeyPair, XrayError> {
             public_key,
         }),
         _ => Err(XrayError::KeygenFailed(
-            "не удалось извлечь пару ключей из вывода xray x25519".into(),
+            "failed to extract key pair from xray x25519 output".into(),
         )),
     }
 }
@@ -263,7 +312,8 @@ pub fn build_xray_config_json(
                         json!({
                             "id": c.uuid,
                             "flow": "xtls-rprx-vision",
-                            "email": format!("{}-vision", c.name),
+                            "email": format!("iuo-u{}-vision", c.id),
+                            "level": 0,
                         })
                     })
                     .collect();
@@ -314,7 +364,8 @@ pub fn build_xray_config_json(
                         json!({
                             "id": c.uuid,
                             "flow": "",
-                            "email": format!("{}-xhttp", c.name),
+                            "email": format!("iuo-u{}-xhttp", c.id),
+                            "level": 0,
                         })
                     })
                     .collect();
@@ -353,6 +404,62 @@ pub fn build_xray_config_json(
                 }));
             }
             (
+                ProtocolKind::VlessGrpc,
+                ProtocolSettings::VlessReality {
+                    private_key,
+                    short_id,
+                    sni,
+                    dest,
+                    grpc_service_name,
+                    ..
+                },
+            ) => {
+                let xray_clients: Vec<Value> = clients
+                    .iter()
+                    .filter(|c| c.enabled != 0)
+                    .map(|c| {
+                        json!({
+                            "id": c.uuid,
+                            "flow": "",
+                            "email": format!("iuo-u{}-grpc", c.id),
+                            "level": 0,
+                        })
+                    })
+                    .collect();
+                let service_name = grpc_service_name.as_deref().unwrap_or("grpc");
+
+                inbounds.push(json!({
+                    "tag": "vless-grpc",
+                    "listen": "0.0.0.0",
+                    "port": proto.port,
+                    "protocol": "vless",
+                    "settings": {
+                        "clients": xray_clients,
+                        "decryption": "none",
+                    },
+                    "streamSettings": {
+                        "network": "grpc",
+                        "grpcSettings": {
+                            "serviceName": service_name,
+                        },
+                        "security": "reality",
+                        "realitySettings": {
+                            "show": false,
+                            "dest": dest,
+                            "xver": 0,
+                            "serverNames": [sni],
+                            "privateKey": private_key,
+                            "shortIds": [short_id],
+                        }
+                    },
+                    "sniffing": {
+                        "enabled": true,
+                        "destOverride": ["http", "tls", "quic"],
+                        "routeOnly": true,
+                    }
+                }));
+            }
+            (
                 ProtocolKind::Hysteria2,
                 ProtocolSettings::Hysteria2 {
                     cert_path,
@@ -366,7 +473,8 @@ pub fn build_xray_config_json(
                     .map(|c| {
                         json!({
                             "auth": c.hy2_password,
-                            "email": format!("{}-hy2", c.name),
+                            "email": format!("iuo-u{}-hy2", c.id),
+                            "level": 0,
                         })
                     })
                     .collect();
@@ -403,6 +511,54 @@ pub fn build_xray_config_json(
                     }
                 }));
             }
+            (
+                ProtocolKind::Trojan,
+                ProtocolSettings::Trojan {
+                    cert_path,
+                    key_path,
+                    ..
+                },
+            ) => {
+                let trojan_clients: Vec<Value> = clients
+                    .iter()
+                    .filter(|c| c.enabled != 0)
+                    .map(|c| {
+                        json!({
+                            "password": c.hy2_password,
+                            "email": format!("iuo-u{}-trojan", c.id),
+                            "level": 0,
+                        })
+                    })
+                    .collect();
+
+                inbounds.push(json!({
+                    "tag": "trojan",
+                    "listen": "0.0.0.0",
+                    "port": proto.port,
+                    "protocol": "trojan",
+                    "settings": {
+                        "clients": trojan_clients,
+                    },
+                    "streamSettings": {
+                        "network": "tcp",
+                        "security": "tls",
+                        "tlsSettings": {
+                            "alpn": ["h2", "http/1.1"],
+                            "certificates": [
+                                {
+                                    "certificateFile": cert_path,
+                                    "keyFile": key_path,
+                                }
+                            ]
+                        }
+                    },
+                    "sniffing": {
+                        "enabled": true,
+                        "destOverride": ["http", "tls", "quic"],
+                        "routeOnly": true,
+                    }
+                }));
+            }
             _ => {}
         }
     }
@@ -410,6 +566,25 @@ pub fn build_xray_config_json(
     let config = json!({
         "log": {
             "loglevel": "warning"
+        },
+        "stats": {},
+        "api": {
+            "tag": "api",
+            "listen": XRAY_API_ADDR,
+            "services": ["StatsService"]
+        },
+        "policy": {
+            "levels": {
+                "0": {
+                    "statsUserUplink": true,
+                    "statsUserDownlink": true,
+                    "statsUserOnline": true
+                }
+            },
+            "system": {
+                "statsInboundUplink": true,
+                "statsInboundDownlink": true
+            }
         },
         "inbounds": inbounds,
         "outbounds": [
@@ -425,6 +600,56 @@ pub fn build_xray_config_json(
     });
 
     Ok(serde_json::to_string_pretty(&config)?)
+}
+
+pub async fn query_xray_client_stats<E: RemoteExecutor>(
+    executor: &E,
+) -> HashMap<i64, XrayClientTraffic> {
+    let cmd = format!(
+        "if [ -x {XRAY_BIN_PATH} ]; then {XRAY_BIN_PATH} api statsquery --server={XRAY_API_ADDR} -pattern 'user>>>' 2>/dev/null || true; fi"
+    );
+    let Ok(out) = executor.exec(&cmd).await else {
+        return HashMap::new();
+    };
+    parse_xray_statsquery_json(&out.stdout)
+}
+
+pub fn parse_xray_statsquery_json(raw: &str) -> HashMap<i64, XrayClientTraffic> {
+    let mut map: HashMap<i64, XrayClientTraffic> = HashMap::new();
+    let Ok(parsed) = serde_json::from_str::<Value>(raw.trim()) else {
+        return map;
+    };
+    let Some(entries) = parsed.get("stat").and_then(Value::as_array) else {
+        return map;
+    };
+
+    for item in entries {
+        let Some(name) = item.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        let value = item
+            .get("value")
+            .and_then(|v| v.as_i64().or_else(|| v.as_str()?.parse::<i64>().ok()))
+            .unwrap_or(0);
+        let parts: Vec<&str> = name.split(">>>").collect();
+        if parts.len() != 4 || parts[0] != "user" || parts[2] != "traffic" {
+            continue;
+        }
+        let Some(rest) = parts[1].strip_prefix("iuo-u") else {
+            continue;
+        };
+        let id_str = rest.split('-').next().unwrap_or("");
+        let Ok(client_id) = id_str.parse::<i64>() else {
+            continue;
+        };
+        let entry = map.entry(client_id).or_default();
+        match parts[3] {
+            "uplink" => entry.uplink_bytes = entry.uplink_bytes.saturating_add(value),
+            "downlink" => entry.downlink_bytes = entry.downlink_bytes.saturating_add(value),
+            _ => {}
+        }
+    }
+    map
 }
 
 pub async fn apply_xray_config<E: RemoteExecutor>(
@@ -481,9 +706,13 @@ pub fn build_test_config_command() -> String {
     format!("{XRAY_BIN_PATH} run -test -format json -config {XRAY_NEXT_CONFIG_PATH}")
 }
 
-pub async fn set_tls_key_permissions<E: RemoteExecutor>(executor: &E) -> Result<(), XrayError> {
+pub async fn set_tls_key_permissions<E: RemoteExecutor>(
+    executor: &E,
+    cert_path: &str,
+    key_path: &str,
+) -> Result<(), XrayError> {
     let cmd = format!(
-        "set -e; XRAY_USER=$(systemctl show -p User --value xray 2>/dev/null | tr -d '[:space:]' || true); if [ -n \"$XRAY_USER\" ] && id \"$XRAY_USER\" >/dev/null 2>&1; then chown \"$XRAY_USER\" {HY2_CERT_PATH} {HY2_KEY_PATH}; chmod 600 {HY2_KEY_PATH}; else chmod 644 {HY2_KEY_PATH}; fi; chmod 644 {HY2_CERT_PATH}"
+        "set -e; XRAY_USER=$(systemctl show -p User --value xray 2>/dev/null | tr -d '[:space:]' || true); if [ -n \"$XRAY_USER\" ] && id \"$XRAY_USER\" >/dev/null 2>&1; then chown \"$XRAY_USER\" {cert_path} {key_path}; chmod 600 {key_path}; else chmod 644 {key_path}; fi; chmod 644 {cert_path}"
     );
     let out = executor.exec(&cmd).await?;
     if !out.success() {
@@ -492,8 +721,12 @@ pub async fn set_tls_key_permissions<E: RemoteExecutor>(executor: &E) -> Result<
     Ok(())
 }
 
-pub async fn remove_hysteria_certs<E: RemoteExecutor>(executor: &E) -> Result<(), XrayError> {
-    let cmd = format!("rm -f {HY2_CERT_PATH} {HY2_KEY_PATH}");
+pub async fn remove_tls_certs<E: RemoteExecutor>(
+    executor: &E,
+    cert_path: &str,
+    key_path: &str,
+) -> Result<(), XrayError> {
+    let cmd = format!("rm -f {cert_path} {key_path}");
     let out = executor.exec(&cmd).await?;
     if !out.success() {
         return Err(XrayError::ApplyFailed(out.stderr.trim().to_string()));
@@ -536,12 +769,13 @@ mod tests {
 
     fn sample_client() -> VpnClientRecord {
         VpnClientRecord {
-            id: 1,
+            id: 7,
             server_id: 1,
-            name: "Максим".into(),
+            name: "Max".into(),
             uuid: "550e8400-e29b-41d4-a716-446655440000".into(),
-            hy2_password: "secret-hy2-password".into(),
+            hy2_password: "secret-password".into(),
             enabled: 1,
+            created_at: 1_700_000_000,
         }
     }
 
@@ -591,6 +825,7 @@ mod tests {
                     sni: DEFAULT_REALITY_SNI.into(),
                     dest: format!("{DEFAULT_REALITY_SNI}:443"),
                     xhttp_path: None,
+                    grpc_service_name: None,
                 },
             },
             ActiveProtocolConfig {
@@ -603,6 +838,20 @@ mod tests {
                     sni: DEFAULT_REALITY_SNI.into(),
                     dest: format!("{DEFAULT_REALITY_SNI}:443"),
                     xhttp_path: Some("/ray_a1b2c3".into()),
+                    grpc_service_name: None,
+                },
+            },
+            ActiveProtocolConfig {
+                kind: ProtocolKind::VlessGrpc,
+                port: 2053,
+                settings: ProtocolSettings::VlessReality {
+                    private_key: "priv-g".into(),
+                    public_key: "pub-g".into(),
+                    short_id: "1122334455667788".into(),
+                    sni: DEFAULT_REALITY_SNI.into(),
+                    dest: format!("{DEFAULT_REALITY_SNI}:443"),
+                    xhttp_path: None,
+                    grpc_service_name: Some("svc_abc".into()),
                 },
             },
             ActiveProtocolConfig {
@@ -615,18 +864,40 @@ mod tests {
                     cert_sha256: "aa".repeat(32),
                 },
             },
+            ActiveProtocolConfig {
+                kind: ProtocolKind::Trojan,
+                port: 8444,
+                settings: ProtocolSettings::Trojan {
+                    sni: DEFAULT_TROJAN_SNI.into(),
+                    cert_path: TROJAN_CERT_PATH.into(),
+                    key_path: TROJAN_KEY_PATH.into(),
+                    cert_sha256: "bb".repeat(32),
+                },
+            },
         ];
 
         let json_str = build_xray_config_json(&protocols, &[sample_client()]).unwrap();
         let parsed: Value = serde_json::from_str(&json_str).unwrap();
         let inbounds = parsed["inbounds"].as_array().unwrap();
-        assert_eq!(inbounds.len(), 3);
-        assert_eq!(
-            inbounds[0]["settings"]["clients"][0]["flow"],
-            "xtls-rprx-vision"
-        );
-        assert_eq!(inbounds[1]["settings"]["clients"][0]["flow"], "");
-        assert_eq!(inbounds[2]["protocol"], "hysteria");
+        assert_eq!(inbounds.len(), 5);
+        assert_eq!(parsed["api"]["listen"], XRAY_API_ADDR);
+        assert_eq!(inbounds[2]["streamSettings"]["network"], "grpc");
+        assert_eq!(inbounds[4]["protocol"], "trojan");
+    }
+
+    #[test]
+    fn parses_xray_statsquery_by_client_id() {
+        let raw = r#"{
+            "stat": [
+                { "name": "user>>>iuo-u7-vision>>>traffic>>>uplink", "value": 1024 },
+                { "name": "user>>>iuo-u7-hy2>>>traffic>>>uplink", "value": "2048" },
+                { "name": "user>>>iuo-u7-vision>>>traffic>>>downlink", "value": 5000 }
+            ]
+        }"#;
+        let stats = parse_xray_statsquery_json(raw);
+        let c = stats.get(&7).unwrap();
+        assert_eq!(c.uplink_bytes, 3072);
+        assert_eq!(c.downlink_bytes, 5000);
     }
 
     #[test]

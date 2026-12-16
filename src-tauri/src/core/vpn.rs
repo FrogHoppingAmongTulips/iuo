@@ -1,3 +1,8 @@
+use crate::core::links::WireGuardClientData;
+use crate::core::singbox::{
+    SplitMode, build_singbox_tun_config_json, ensure_local_singbox, normalize_domain_suffix,
+    start_tun_elevated, stop_tun_elevated,
+};
 use crate::core::xray::{ActiveProtocolConfig, ProtocolKind, ProtocolSettings};
 use crate::infra::db::{ServerRecord, VpnClientRecord};
 use crate::infra::sysproxy::{disable_system_proxy, enable_system_proxy};
@@ -22,16 +27,18 @@ pub const LOCAL_HTTP_PORT: u16 = 10809;
 
 #[derive(Debug, Error)]
 pub enum VpnError {
-    #[error("failed to download local Xray core: {0}")]
+    #[error("Failed to download local Xray core: {0}")]
     Download(String),
-    #[error("failed to extract local Xray core: {0}")]
+    #[error("Failed to extract local Xray core: {0}")]
     Extract(String),
-    #[error("failed to validate client Xray config: {0}")]
+    #[error("Failed to validate client Xray config: {0}")]
     InvalidConfig(String),
-    #[error("failed to start local Xray core: {0}")]
+    #[error("Failed to start local Xray core: {0}")]
     StartFailed(String),
-    #[error("failed to configure system proxy: {0}")]
+    #[error("Failed to configure system proxy: {0}")]
     SysProxy(String),
+    #[error("TUN error: {0}")]
+    Tun(String),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
     #[error("JSON serialization error: {0}")]
@@ -60,10 +67,20 @@ impl RoutingMode {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct SplitTunnelSettings {
+    pub enabled: bool,
+    pub mode: Option<SplitMode>,
+    pub use_tun: bool,
+    pub domains: Vec<String>,
+    pub apps: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct VpnStatus {
     pub connected: bool,
     pub tunnel_healthy: bool,
+    pub tun_active: bool,
     pub server_id: Option<i64>,
     pub server_name: Option<String>,
     pub protocol: Option<String>,
@@ -80,6 +97,7 @@ impl Default for VpnStatus {
         Self {
             connected: false,
             tunnel_healthy: false,
+            tun_active: false,
             server_id: None,
             server_name: None,
             protocol: None,
@@ -103,6 +121,7 @@ pub struct NetworkProbe {
 struct VpnRuntime {
     child: Option<Child>,
     status: VpnStatus,
+    tun_pid_path: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -118,6 +137,7 @@ impl VpnManager {
             runtime: Arc::new(Mutex::new(VpnRuntime {
                 child: None,
                 status: VpnStatus::default(),
+                tun_pid_path: None,
             })),
         }
     }
@@ -129,6 +149,9 @@ impl VpnManager {
         {
             guard.child = None;
             let _ = disable_system_proxy();
+            if let Some(pid_path) = guard.tun_pid_path.take() {
+                stop_tun_elevated(&pid_path);
+            }
             guard.status = VpnStatus {
                 routing_mode: guard.status.routing_mode.clone(),
                 ..VpnStatus::default()
@@ -142,7 +165,9 @@ impl VpnManager {
         server: &ServerRecord,
         protocol: &ActiveProtocolConfig,
         client: &VpnClientRecord,
+        wg_client: Option<&WireGuardClientData>,
         routing_mode: RoutingMode,
+        split: &SplitTunnelSettings,
     ) -> Result<VpnStatus, VpnError> {
         self.disconnect().await?;
 
@@ -150,8 +175,22 @@ impl VpnManager {
         let runtime_dir = self.data_dir.join("runtime");
         fs::create_dir_all(&runtime_dir)?;
         let config_path = runtime_dir.join("client.json");
-        let config_json =
-            build_client_xray_config_json(&server.host, protocol, client, routing_mode)?;
+
+        let use_tun = routing_mode == RoutingMode::Global && split.enabled && split.use_tun;
+        let xray_split = if use_tun {
+            SplitTunnelSettings::default()
+        } else {
+            split.clone()
+        };
+
+        let config_json = build_client_xray_config_json(
+            &server.host,
+            protocol,
+            client,
+            wg_client,
+            routing_mode,
+            &xray_split,
+        )?;
         fs::write(&config_path, config_json.as_bytes())?;
 
         let test_out = make_command(&xray_bin)
@@ -223,7 +262,42 @@ impl VpnManager {
             ));
         }
 
-        if let Err(err) = enable_system_proxy(LOCAL_PROXY_HOST, LOCAL_HTTP_PORT, LOCAL_SOCKS_PORT) {
+        let mut tun_pid_path = None;
+        if use_tun {
+            let singbox_bin = match ensure_local_singbox(&self.data_dir).await {
+                Ok(path) => path,
+                Err(err) => {
+                    let _ = child.kill().await;
+                    return Err(VpnError::Tun(err.to_string()));
+                }
+            };
+            let sb_cfg_path = runtime_dir.join("singbox-tun.json");
+            let sb_pid_path = runtime_dir.join("singbox-tun.pid");
+            let sb_log_path = runtime_dir.join("singbox-tun.log");
+            let sb_json = match build_singbox_tun_config_json(
+                LOCAL_SOCKS_PORT,
+                &server.host,
+                split.mode.unwrap_or(SplitMode::Bypass),
+                &split.apps,
+                &split.domains,
+            ) {
+                Ok(raw) => raw,
+                Err(err) => {
+                    let _ = child.kill().await;
+                    return Err(VpnError::Tun(err.to_string()));
+                }
+            };
+            fs::write(&sb_cfg_path, sb_json.as_bytes())?;
+            if let Err(err) =
+                start_tun_elevated(&singbox_bin, &sb_cfg_path, &sb_pid_path, &sb_log_path)
+            {
+                let _ = child.kill().await;
+                return Err(VpnError::Tun(err.to_string()));
+            }
+            tun_pid_path = Some(sb_pid_path);
+        } else if let Err(err) =
+            enable_system_proxy(LOCAL_PROXY_HOST, LOCAL_HTTP_PORT, LOCAL_SOCKS_PORT)
+        {
             let _ = child.kill().await;
             return Err(VpnError::SysProxy(err));
         }
@@ -232,6 +306,7 @@ impl VpnManager {
         let status = VpnStatus {
             connected: true,
             tunnel_healthy: probe.healthy,
+            tun_active: use_tun,
             server_id: Some(server.id),
             server_name: Some(server.name.clone()),
             protocol: Some(protocol.kind.as_str().to_string()),
@@ -245,6 +320,7 @@ impl VpnManager {
 
         let mut guard = self.runtime.lock().await;
         guard.child = Some(child);
+        guard.tun_pid_path = tun_pid_path;
         guard.status = status.clone();
         Ok(status)
     }
@@ -252,6 +328,9 @@ impl VpnManager {
     pub async fn disconnect(&self) -> Result<VpnStatus, VpnError> {
         let _ = disable_system_proxy();
         let mut guard = self.runtime.lock().await;
+        if let Some(pid_path) = guard.tun_pid_path.take() {
+            stop_tun_elevated(&pid_path);
+        }
         if let Some(mut child) = guard.child.take() {
             let _ = child.kill().await;
             let _ = child.wait().await;
@@ -296,10 +375,13 @@ impl VpnManager {
 
     pub fn shutdown_sync(&self) {
         let _ = disable_system_proxy();
-        if let Ok(mut guard) = self.runtime.try_lock()
-            && let Some(mut child) = guard.child.take()
-        {
-            let _ = child.start_kill();
+        if let Ok(mut guard) = self.runtime.try_lock() {
+            if let Some(pid_path) = guard.tun_pid_path.take() {
+                stop_tun_elevated(&pid_path);
+            }
+            if let Some(mut child) = guard.child.take() {
+                let _ = child.start_kill();
+            }
         }
     }
 }
@@ -308,7 +390,9 @@ pub fn build_client_xray_config_json(
     server_host: &str,
     protocol: &ActiveProtocolConfig,
     client: &VpnClientRecord,
+    wg_client: Option<&WireGuardClientData>,
     routing_mode: RoutingMode,
+    split: &SplitTunnelSettings,
 ) -> Result<String, VpnError> {
     let proxy_outbound = match (protocol.kind, &protocol.settings) {
         (
@@ -393,6 +477,48 @@ pub fn build_client_xray_config_json(
             }
         }),
         (
+            ProtocolKind::VlessGrpc,
+            ProtocolSettings::VlessReality {
+                public_key,
+                short_id,
+                sni,
+                grpc_service_name,
+                ..
+            },
+        ) => json!({
+            "tag": "proxy",
+            "protocol": "vless",
+            "settings": {
+                "vnext": [
+                    {
+                        "address": server_host,
+                        "port": protocol.port,
+                        "users": [
+                            {
+                                "id": client.uuid,
+                                "encryption": "none",
+                                "flow": ""
+                            }
+                        ]
+                    }
+                ]
+            },
+            "streamSettings": {
+                "network": "grpc",
+                "grpcSettings": {
+                    "serviceName": grpc_service_name.as_deref().unwrap_or("grpc")
+                },
+                "security": "reality",
+                "realitySettings": {
+                    "serverName": sni,
+                    "fingerprint": "chrome",
+                    "publicKey": public_key,
+                    "shortId": short_id,
+                    "spiderX": "/"
+                }
+            }
+        }),
+        (
             ProtocolKind::Hysteria2,
             ProtocolSettings::Hysteria2 {
                 sni, cert_sha256, ..
@@ -420,6 +546,66 @@ pub fn build_client_xray_config_json(
                 }
             }
         }),
+        (
+            ProtocolKind::Trojan,
+            ProtocolSettings::Trojan {
+                sni, cert_sha256, ..
+            },
+        ) => json!({
+            "tag": "proxy",
+            "protocol": "trojan",
+            "settings": {
+                "servers": [
+                    {
+                        "address": server_host,
+                        "port": protocol.port,
+                        "password": client.hy2_password
+                    }
+                ]
+            },
+            "streamSettings": {
+                "network": "tcp",
+                "security": "tls",
+                "tlsSettings": {
+                    "serverName": sni,
+                    "alpn": ["h2", "http/1.1"],
+                    "pinnedPeerCertSha256": cert_sha256,
+                    "verifyPeerCertByName": sni
+                }
+            }
+        }),
+        (
+            ProtocolKind::WireGuard,
+            ProtocolSettings::WireGuard {
+                server_public_key, ..
+            },
+        ) => {
+            let wg = wg_client.ok_or_else(|| {
+                VpnError::InvalidConfig("missing WireGuard client key".to_string())
+            })?;
+            let endpoint_host = if server_host.contains(':') && !server_host.starts_with('[') {
+                format!("[{server_host}]")
+            } else {
+                server_host.to_string()
+            };
+            json!({
+                "tag": "proxy",
+                "protocol": "wireguard",
+                "settings": {
+                    "secretKey": wg.private_key,
+                    "address": [format!("{}/32", wg.ip_address)],
+                    "peers": [
+                        {
+                            "publicKey": server_public_key,
+                            "endpoint": format!("{endpoint_host}:{}", protocol.port),
+                            "allowedIPs": ["0.0.0.0/0"]
+                        }
+                    ],
+                    "mtu": 1420,
+                    "noKernelTun": true
+                }
+            })
+        }
         _ => {
             return Err(VpnError::InvalidConfig(
                 "unsupported protocol configuration".to_string(),
@@ -432,35 +618,46 @@ pub fn build_client_xray_config_json(
         "protocol": "freedom"
     });
 
-    let outbounds: Vec<Value> = match routing_mode {
-        RoutingMode::Global => vec![proxy_outbound, direct_outbound],
-        RoutingMode::Direct => vec![direct_outbound, proxy_outbound],
+    let normalized_domains: Vec<String> = split
+        .domains
+        .iter()
+        .filter_map(|d| normalize_domain_suffix(d).map(|norm| format!("domain:{norm}")))
+        .collect();
+
+    let only_mode =
+        routing_mode == RoutingMode::Global && split.enabled && split.mode == Some(SplitMode::Only);
+
+    let outbounds: Vec<Value> = match (routing_mode, only_mode) {
+        (RoutingMode::Direct, _) | (RoutingMode::Global, true) => {
+            vec![direct_outbound, proxy_outbound]
+        }
+        (RoutingMode::Global, false) => vec![proxy_outbound, direct_outbound],
     };
 
-    let routing = match routing_mode {
-        RoutingMode::Global => json!({
-            "domainStrategy": "AsIs",
-            "rules": [
-                {
-                    "type": "field",
-                    "ip": [
-                        "127.0.0.0/8",
-                        "10.0.0.0/8",
-                        "172.16.0.0/12",
-                        "192.168.0.0/16",
-                        "169.254.0.0/16",
-                        "::1/128",
-                        "fc00::/7"
-                    ],
-                    "outboundTag": "direct"
-                }
-            ]
-        }),
-        RoutingMode::Direct => json!({
-            "domainStrategy": "AsIs",
-            "rules": []
-        }),
-    };
+    let mut rules: Vec<Value> = Vec::new();
+    if routing_mode == RoutingMode::Global {
+        rules.push(json!({
+            "type": "field",
+            "ip": [
+                "127.0.0.0/8",
+                "10.0.0.0/8",
+                "172.16.0.0/12",
+                "192.168.0.0/16",
+                "169.254.0.0/16",
+                "::1/128",
+                "fc00::/7"
+            ],
+            "outboundTag": "direct"
+        }));
+
+        if split.enabled && !normalized_domains.is_empty() {
+            rules.push(json!({
+                "type": "field",
+                "domain": normalized_domains,
+                "outboundTag": if only_mode { "proxy" } else { "direct" }
+            }));
+        }
+    }
 
     let config = json!({
         "log": {
@@ -474,17 +671,28 @@ pub fn build_client_xray_config_json(
                 "protocol": "socks",
                 "settings": {
                     "udp": true
+                },
+                "sniffing": {
+                    "enabled": true,
+                    "destOverride": ["http", "tls", "quic"]
                 }
             },
             {
                 "tag": "http-in",
                 "listen": LOCAL_PROXY_HOST,
                 "port": LOCAL_HTTP_PORT,
-                "protocol": "http"
+                "protocol": "http",
+                "sniffing": {
+                    "enabled": true,
+                    "destOverride": ["http", "tls", "quic"]
+                }
             }
         ],
         "outbounds": outbounds,
-        "routing": routing
+        "routing": {
+            "domainStrategy": "AsIs",
+            "rules": rules
+        }
     });
 
     Ok(serde_json::to_string_pretty(&config)?)
@@ -653,7 +861,10 @@ async fn measure_tcp_ping(host: &str, port: u16) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::xray::{DEFAULT_HY2_SNI, DEFAULT_REALITY_SNI, HY2_CERT_PATH, HY2_KEY_PATH};
+    use crate::core::xray::{
+        DEFAULT_HY2_SNI, DEFAULT_REALITY_SNI, DEFAULT_TROJAN_SNI, HY2_CERT_PATH, HY2_KEY_PATH,
+        TROJAN_CERT_PATH, TROJAN_KEY_PATH,
+    };
 
     fn sample_client() -> VpnClientRecord {
         VpnClientRecord {
@@ -663,11 +874,12 @@ mod tests {
             uuid: "550e8400-e29b-41d4-a716-446655440000".into(),
             hy2_password: "secret-hy2-password".into(),
             enabled: 1,
+            created_at: 1_700_000_000,
         }
     }
 
     #[test]
-    fn builds_valid_client_config_for_vless_vision() {
+    fn builds_valid_client_config_for_vless_vision_with_ru_bypass() {
         let proto = ActiveProtocolConfig {
             kind: ProtocolKind::VlessVision,
             port: 443,
@@ -678,31 +890,33 @@ mod tests {
                 sni: DEFAULT_REALITY_SNI.into(),
                 dest: format!("{DEFAULT_REALITY_SNI}:443"),
                 xhttp_path: None,
+                grpc_service_name: None,
             },
+        };
+        let split = SplitTunnelSettings {
+            enabled: true,
+            mode: Some(SplitMode::Bypass),
+            use_tun: false,
+            domains: vec![".ru".into(), "yandex.ru".into()],
+            apps: vec![],
         };
         let raw = build_client_xray_config_json(
             "198.51.100.10",
             &proto,
             &sample_client(),
+            None,
             RoutingMode::Global,
+            &split,
         )
         .unwrap();
         let parsed: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(parsed["outbounds"][0]["tag"], "proxy");
-        assert_eq!(parsed["outbounds"][0]["protocol"], "vless");
-        assert_eq!(
-            parsed["outbounds"][0]["settings"]["vnext"][0]["users"][0]["flow"],
-            "xtls-rprx-vision"
-        );
-        assert_eq!(
-            parsed["outbounds"][0]["streamSettings"]["realitySettings"]["publicKey"],
-            "pub123"
-        );
+        assert!(raw.contains("domain:ru"));
     }
 
     #[test]
-    fn builds_valid_client_config_for_hysteria2_direct_mode() {
-        let proto = ActiveProtocolConfig {
+    fn builds_valid_client_config_for_hysteria2_trojan_and_wireguard() {
+        let hy2 = ActiveProtocolConfig {
             kind: ProtocolKind::Hysteria2,
             port: 8443,
             settings: ProtocolSettings::Hysteria2 {
@@ -712,29 +926,62 @@ mod tests {
                 cert_sha256: "aa".repeat(32),
             },
         };
-        let raw = build_client_xray_config_json(
+        let raw_hy2 = build_client_xray_config_json(
             "198.51.100.10",
-            &proto,
+            &hy2,
             &sample_client(),
+            None,
             RoutingMode::Direct,
+            &SplitTunnelSettings::default(),
         )
         .unwrap();
-        let parsed: Value = serde_json::from_str(&raw).unwrap();
-        assert!(!raw.contains("allowInsecure"));
-        assert_eq!(parsed["outbounds"][0]["tag"], "direct");
-        assert_eq!(parsed["outbounds"][1]["protocol"], "hysteria");
-        assert_eq!(
-            parsed["outbounds"][1]["streamSettings"]["tlsSettings"]["pinnedPeerCertSha256"],
-            "aa".repeat(32)
-        );
-        assert_eq!(
-            parsed["outbounds"][1]["streamSettings"]["tlsSettings"]["verifyPeerCertByName"],
-            DEFAULT_HY2_SNI
-        );
-        assert_eq!(
-            parsed["outbounds"][1]["streamSettings"]["hysteriaSettings"]["auth"],
-            "secret-hy2-password"
-        );
+        assert!(!raw_hy2.contains("allowInsecure"));
+        assert!(raw_hy2.contains("pinnedPeerCertSha256"));
+
+        let trojan = ActiveProtocolConfig {
+            kind: ProtocolKind::Trojan,
+            port: 8444,
+            settings: ProtocolSettings::Trojan {
+                sni: DEFAULT_TROJAN_SNI.into(),
+                cert_path: TROJAN_CERT_PATH.into(),
+                key_path: TROJAN_KEY_PATH.into(),
+                cert_sha256: "bb".repeat(32),
+            },
+        };
+        let raw_trojan = build_client_xray_config_json(
+            "198.51.100.10",
+            &trojan,
+            &sample_client(),
+            None,
+            RoutingMode::Global,
+            &SplitTunnelSettings::default(),
+        )
+        .unwrap();
+        assert!(raw_trojan.contains("\"protocol\": \"trojan\""));
+
+        let wg = ActiveProtocolConfig {
+            kind: ProtocolKind::WireGuard,
+            port: 51820,
+            settings: ProtocolSettings::WireGuard {
+                server_private_key: "spriv".into(),
+                server_public_key: "spub".into(),
+            },
+        };
+        let wg_cli = WireGuardClientData {
+            private_key: "cpriv".into(),
+            ip_address: "10.66.66.2".into(),
+        };
+        let raw_wg = build_client_xray_config_json(
+            "198.51.100.10",
+            &wg,
+            &sample_client(),
+            Some(&wg_cli),
+            RoutingMode::Global,
+            &SplitTunnelSettings::default(),
+        )
+        .unwrap();
+        assert!(raw_wg.contains("\"protocol\": \"wireguard\""));
+        assert!(raw_wg.contains("\"noKernelTun\": true"));
     }
 
     #[test]

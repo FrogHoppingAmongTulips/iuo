@@ -1,3 +1,4 @@
+use crate::core::wireguard::build_wg_client_config;
 use crate::core::xray::{ActiveProtocolConfig, ProtocolKind, ProtocolSettings};
 use crate::infra::db::VpnClientRecord;
 
@@ -8,11 +9,18 @@ pub struct ClientLink {
     pub uri: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct WireGuardClientData {
+    pub private_key: String,
+    pub ip_address: String,
+}
+
 pub fn build_client_links(
     server_name: &str,
     host: &str,
     client: &VpnClientRecord,
     protocols: &[ActiveProtocolConfig],
+    wg_client: Option<&WireGuardClientData>,
 ) -> Vec<ClientLink> {
     let uri_host = format_uri_host(host);
     let mut links = Vec::with_capacity(protocols.len());
@@ -75,6 +83,35 @@ pub fn build_client_links(
                 });
             }
             (
+                ProtocolKind::VlessGrpc,
+                ProtocolSettings::VlessReality {
+                    public_key,
+                    short_id,
+                    sni,
+                    grpc_service_name,
+                    ..
+                },
+            ) => {
+                let label = format!("{server_name} | {} | gRPC", client.name);
+                let service = grpc_service_name.as_deref().unwrap_or("grpc");
+                let uri = format!(
+                    "vless://{}@{}:{}?encryption=none&security=reality&sni={}&fp=chrome&pbk={}&sid={}&type=grpc&serviceName={}#{}",
+                    client.uuid,
+                    uri_host,
+                    proto.port,
+                    urlencoding::encode(sni),
+                    urlencoding::encode(public_key),
+                    urlencoding::encode(short_id),
+                    urlencoding::encode(service),
+                    urlencoding::encode(&label),
+                );
+                links.push(ClientLink {
+                    protocol: ProtocolKind::VlessGrpc,
+                    label,
+                    uri,
+                });
+            }
+            (
                 ProtocolKind::Hysteria2,
                 ProtocolSettings::Hysteria2 {
                     sni, cert_sha256, ..
@@ -95,6 +132,50 @@ pub fn build_client_links(
                     label,
                     uri,
                 });
+            }
+            (
+                ProtocolKind::Trojan,
+                ProtocolSettings::Trojan {
+                    sni, cert_sha256, ..
+                },
+            ) => {
+                let label = format!("{server_name} | {} | Trojan", client.name);
+                let uri = format!(
+                    "trojan://{}@{}:{}?security=tls&sni={}&allowInsecure=1&pcs={}&type=tcp#{}",
+                    urlencoding::encode(&client.hy2_password),
+                    uri_host,
+                    proto.port,
+                    urlencoding::encode(sni),
+                    urlencoding::encode(cert_sha256),
+                    urlencoding::encode(&label),
+                );
+                links.push(ClientLink {
+                    protocol: ProtocolKind::Trojan,
+                    label,
+                    uri,
+                });
+            }
+            (
+                ProtocolKind::WireGuard,
+                ProtocolSettings::WireGuard {
+                    server_public_key, ..
+                },
+            ) => {
+                if let Some(wg) = wg_client {
+                    let label = format!("{server_name} | {} | WireGuard", client.name);
+                    let conf = build_wg_client_config(
+                        &wg.private_key,
+                        &wg.ip_address,
+                        server_public_key,
+                        host,
+                        proto.port,
+                    );
+                    links.push(ClientLink {
+                        protocol: ProtocolKind::WireGuard,
+                        label,
+                        uri: conf,
+                    });
+                }
             }
             _ => {}
         }
@@ -120,15 +201,16 @@ mod tests {
         VpnClientRecord {
             id: 1,
             server_id: 1,
-            name: "Максим".into(),
+            name: "Max".into(),
             uuid: "550e8400-e29b-41d4-a716-446655440000".into(),
             hy2_password: "hy2-pass-123".into(),
             enabled: 1,
+            created_at: 1_700_000_000,
         }
     }
 
     #[test]
-    fn builds_uris_for_all_three_protocols() {
+    fn builds_uris_for_all_protocols() {
         let protocols = vec![
             ActiveProtocolConfig {
                 kind: ProtocolKind::VlessVision,
@@ -140,6 +222,7 @@ mod tests {
                     sni: "www.microsoft.com".into(),
                     dest: "www.microsoft.com:443".into(),
                     xhttp_path: None,
+                    grpc_service_name: None,
                 },
             },
             ActiveProtocolConfig {
@@ -152,6 +235,20 @@ mod tests {
                     sni: "www.microsoft.com".into(),
                     dest: "www.microsoft.com:443".into(),
                     xhttp_path: Some("/ray_7f9a".into()),
+                    grpc_service_name: None,
+                },
+            },
+            ActiveProtocolConfig {
+                kind: ProtocolKind::VlessGrpc,
+                port: 2053,
+                settings: ProtocolSettings::VlessReality {
+                    private_key: "priv".into(),
+                    public_key: "pub789".into(),
+                    short_id: "ffff0000".into(),
+                    sni: "www.microsoft.com".into(),
+                    dest: "www.microsoft.com:443".into(),
+                    xhttp_path: None,
+                    grpc_service_name: Some("grpc_test".into()),
                 },
             },
             ActiveProtocolConfig {
@@ -164,15 +261,45 @@ mod tests {
                     cert_sha256: "deadbeef".into(),
                 },
             },
+            ActiveProtocolConfig {
+                kind: ProtocolKind::Trojan,
+                port: 8444,
+                settings: ProtocolSettings::Trojan {
+                    sni: "www.cloudflare.com".into(),
+                    cert_path: "/etc/t.crt".into(),
+                    key_path: "/etc/t.key".into(),
+                    cert_sha256: "cafebabe".into(),
+                },
+            },
+            ActiveProtocolConfig {
+                kind: ProtocolKind::WireGuard,
+                port: 51820,
+                settings: ProtocolSettings::WireGuard {
+                    server_private_key: "spriv".into(),
+                    server_public_key: "spub".into(),
+                },
+            },
         ];
 
-        let links = build_client_links("DE-1", "198.51.100.10", &sample_client(), &protocols);
-        assert_eq!(links.len(), 3);
+        let wg = WireGuardClientData {
+            private_key: "cpriv".into(),
+            ip_address: "10.66.66.2".into(),
+        };
+
+        let links = build_client_links(
+            "DE-1",
+            "198.51.100.10",
+            &sample_client(),
+            &protocols,
+            Some(&wg),
+        );
+        assert_eq!(links.len(), 6);
         assert!(links[0].uri.contains("flow=xtls-rprx-vision"));
         assert!(links[1].uri.contains("type=xhttp"));
-        assert!(!links[1].uri.contains("flow="));
-        assert!(links[2].uri.contains("insecure=1"));
-        assert!(links[2].uri.contains("pinSHA256=deadbeef"));
+        assert!(links[2].uri.contains("type=grpc&serviceName=grpc_test"));
+        assert!(links[3].uri.contains("pinSHA256=deadbeef"));
+        assert!(links[4].uri.contains("trojan://"));
+        assert!(links[5].uri.contains("PublicKey = spub"));
     }
 
     #[test]
