@@ -19,10 +19,11 @@ use crate::core::wireguard::{
 };
 use crate::core::xray::{
     ActiveProtocolConfig, DEFAULT_HY2_SNI, DEFAULT_REALITY_SNI, DEFAULT_TROJAN_SNI, HY2_CERT_PATH,
-    HY2_KEY_PATH, ProtocolKind, ProtocolSettings, TROJAN_CERT_PATH, TROJAN_KEY_PATH, XrayError,
-    apply_xray_config, build_xray_config_json, ensure_xray_installed, generate_random_hex,
-    generate_reality_keypair, generate_self_signed_tls, query_xray_client_stats, remove_tls_certs,
-    set_tls_key_permissions, uninstall_xray_completely,
+    HY2_KEY_PATH, ProtocolKind, ProtocolSettings, SS2022_METHOD, TROJAN_CERT_PATH, TROJAN_KEY_PATH,
+    VLESS_WS_CERT_PATH, VLESS_WS_KEY_PATH, VMESS_CERT_PATH, VMESS_KEY_PATH, XrayError,
+    apply_xray_config, build_xray_config_json, ensure_xray_installed, generate_random_base64,
+    generate_random_hex, generate_reality_keypair, generate_self_signed_tls,
+    query_xray_client_stats, remove_tls_certs, set_tls_key_permissions, uninstall_xray_completely,
 };
 use crate::infra::crypto::{Crypto, CryptoError};
 use crate::infra::db::{
@@ -380,6 +381,18 @@ impl AppCore {
                             set_tls_key_permissions(&session, TROJAN_CERT_PATH, TROJAN_KEY_PATH)
                                 .await;
                     }
+                    ProtocolKind::VlessWs => {
+                        let _ = set_tls_key_permissions(
+                            &session,
+                            VLESS_WS_CERT_PATH,
+                            VLESS_WS_KEY_PATH,
+                        )
+                        .await;
+                    }
+                    ProtocolKind::VmessTls => {
+                        let _ = set_tls_key_permissions(&session, VMESS_CERT_PATH, VMESS_KEY_PATH)
+                            .await;
+                    }
                     _ => {}
                 }
                 decoded
@@ -457,6 +470,12 @@ impl AppCore {
                 }
                 ProtocolKind::Trojan => {
                     let _ = remove_tls_certs(&session, TROJAN_CERT_PATH, TROJAN_KEY_PATH).await;
+                }
+                ProtocolKind::VlessWs => {
+                    let _ = remove_tls_certs(&session, VLESS_WS_CERT_PATH, VLESS_WS_KEY_PATH).await;
+                }
+                ProtocolKind::VmessTls => {
+                    let _ = remove_tls_certs(&session, VMESS_CERT_PATH, VMESS_KEY_PATH).await;
                 }
                 _ => {}
             }
@@ -653,6 +672,38 @@ impl AppCore {
         };
 
         Ok((server, selected, client, wg_data))
+    }
+
+    pub async fn prepare_exit_hop(
+        &self,
+        exit_server_id: i64,
+    ) -> Result<
+        (
+            ServerRecord,
+            ActiveProtocolConfig,
+            VpnClientRecord,
+            Option<WireGuardClientData>,
+        ),
+        CoreError,
+    > {
+        const PRIORITY: [ProtocolKind; 9] = [
+            ProtocolKind::VlessVision,
+            ProtocolKind::VlessXhttp,
+            ProtocolKind::VlessGrpc,
+            ProtocolKind::VlessWs,
+            ProtocolKind::Trojan,
+            ProtocolKind::Shadowsocks2022,
+            ProtocolKind::VmessTls,
+            ProtocolKind::Hysteria2,
+            ProtocolKind::WireGuard,
+        ];
+        let records = self.db.list_protocols(exit_server_id).await?;
+        let active = self.build_active_configs(&records)?;
+        let preferred = PRIORITY
+            .iter()
+            .copied()
+            .find(|kind| active.iter().any(|cfg| cfg.kind == *kind));
+        self.prepare_vpn_connection(exit_server_id, preferred).await
     }
 
     pub async fn get_split_tunnel_settings(&self) -> Result<SplitTunnelSettings, CoreError> {
@@ -918,6 +969,44 @@ impl AppCore {
                     sni: DEFAULT_TROJAN_SNI.to_string(),
                     cert_path: TROJAN_CERT_PATH.to_string(),
                     key_path: TROJAN_KEY_PATH.to_string(),
+                    cert_sha256: tls.sha256_pin,
+                })
+            }
+            ProtocolKind::VlessWs => {
+                let tls = generate_self_signed_tls(DEFAULT_TROJAN_SNI)?;
+                executor
+                    .write_file_atomic(VLESS_WS_CERT_PATH, tls.cert_pem.as_bytes(), "644")
+                    .await?;
+                executor
+                    .write_file_atomic(VLESS_WS_KEY_PATH, tls.key_pem.as_bytes(), "600")
+                    .await?;
+                set_tls_key_permissions(executor, VLESS_WS_CERT_PATH, VLESS_WS_KEY_PATH).await?;
+                Ok(ProtocolSettings::VlessWsTls {
+                    sni: DEFAULT_TROJAN_SNI.to_string(),
+                    ws_path: format!("/ws_{}", generate_random_hex(6)),
+                    cert_path: VLESS_WS_CERT_PATH.to_string(),
+                    key_path: VLESS_WS_KEY_PATH.to_string(),
+                    cert_sha256: tls.sha256_pin,
+                })
+            }
+            ProtocolKind::Shadowsocks2022 => Ok(ProtocolSettings::Shadowsocks2022 {
+                method: SS2022_METHOD.to_string(),
+                server_psk: generate_random_base64(32),
+            }),
+            ProtocolKind::VmessTls => {
+                let tls = generate_self_signed_tls(DEFAULT_TROJAN_SNI)?;
+                executor
+                    .write_file_atomic(VMESS_CERT_PATH, tls.cert_pem.as_bytes(), "644")
+                    .await?;
+                executor
+                    .write_file_atomic(VMESS_KEY_PATH, tls.key_pem.as_bytes(), "600")
+                    .await?;
+                set_tls_key_permissions(executor, VMESS_CERT_PATH, VMESS_KEY_PATH).await?;
+                Ok(ProtocolSettings::VmessWsTls {
+                    sni: DEFAULT_TROJAN_SNI.to_string(),
+                    ws_path: format!("/vm_{}", generate_random_hex(6)),
+                    cert_path: VMESS_CERT_PATH.to_string(),
+                    key_path: VMESS_KEY_PATH.to_string(),
                     cert_sha256: tls.sha256_pin,
                 })
             }

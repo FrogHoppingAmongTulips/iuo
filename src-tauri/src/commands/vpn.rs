@@ -16,6 +16,7 @@ pub async fn connect_vpn(
     server_id: i64,
     protocol: Option<String>,
     routing_mode: Option<String>,
+    exit_server_id: Option<i64>,
 ) -> Result<VpnStatus, AppError> {
     let parsed_proto = match protocol.as_deref() {
         Some(raw) if !raw.trim().is_empty() => {
@@ -30,13 +31,24 @@ pub async fn connect_vpn(
 
     let (server, active_proto, client, wg_client) =
         core.prepare_vpn_connection(server_id, parsed_proto).await?;
+
+    let exit_prepared = match exit_server_id {
+        Some(exit_id) if exit_id != server_id => Some(core.prepare_exit_hop(exit_id).await?),
+        _ => None,
+    };
+
     let split = core.get_split_tunnel_settings().await?;
+    let exit_ref = exit_prepared
+        .as_ref()
+        .map(|(srv, proto, cli, wg)| (srv, proto, cli, wg.as_ref()));
+
     let status = vpn
         .connect(
             &server,
             &active_proto,
             &client,
             wg_client.as_ref(),
+            exit_ref,
             mode,
             &split,
         )

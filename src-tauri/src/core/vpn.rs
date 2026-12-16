@@ -3,7 +3,9 @@ use crate::core::singbox::{
     SplitMode, build_singbox_tun_config_json, ensure_local_singbox, normalize_domain_suffix,
     start_tun_elevated, stop_tun_elevated,
 };
-use crate::core::xray::{ActiveProtocolConfig, ProtocolKind, ProtocolSettings};
+use crate::core::xray::{
+    ActiveProtocolConfig, ProtocolKind, ProtocolSettings, derive_ss2022_client_psk,
+};
 use crate::infra::db::{ServerRecord, VpnClientRecord};
 use crate::infra::sysproxy::{disable_system_proxy, enable_system_proxy};
 use serde::Serialize;
@@ -76,6 +78,14 @@ pub struct SplitTunnelSettings {
     pub apps: Vec<String>,
 }
 
+#[derive(Debug, Clone)]
+pub struct VpnHop<'a> {
+    pub server_host: &'a str,
+    pub protocol: &'a ActiveProtocolConfig,
+    pub client: &'a VpnClientRecord,
+    pub wg_client: Option<&'a WireGuardClientData>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct VpnStatus {
     pub connected: bool,
@@ -83,6 +93,8 @@ pub struct VpnStatus {
     pub tun_active: bool,
     pub server_id: Option<i64>,
     pub server_name: Option<String>,
+    pub exit_server_id: Option<i64>,
+    pub exit_server_name: Option<String>,
     pub protocol: Option<String>,
     pub protocol_title: Option<String>,
     pub routing_mode: String,
@@ -100,6 +112,8 @@ impl Default for VpnStatus {
             tun_active: false,
             server_id: None,
             server_name: None,
+            exit_server_id: None,
+            exit_server_name: None,
             protocol: None,
             protocol_title: None,
             routing_mode: RoutingMode::Global.as_str().to_string(),
@@ -160,12 +174,19 @@ impl VpnManager {
         guard.status.clone()
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn connect(
         &self,
         server: &ServerRecord,
         protocol: &ActiveProtocolConfig,
         client: &VpnClientRecord,
         wg_client: Option<&WireGuardClientData>,
+        exit_server: Option<(
+            &ServerRecord,
+            &ActiveProtocolConfig,
+            &VpnClientRecord,
+            Option<&WireGuardClientData>,
+        )>,
         routing_mode: RoutingMode,
         split: &SplitTunnelSettings,
     ) -> Result<VpnStatus, VpnError> {
@@ -183,11 +204,22 @@ impl VpnManager {
             split.clone()
         };
 
-        let config_json = build_client_xray_config_json(
-            &server.host,
+        let entry_hop = VpnHop {
+            server_host: &server.host,
             protocol,
             client,
             wg_client,
+        };
+        let exit_hop = exit_server.map(|(srv, proto, cli, wg)| VpnHop {
+            server_host: &srv.host,
+            protocol: proto,
+            client: cli,
+            wg_client: wg,
+        });
+
+        let config_json = build_client_xray_config_json(
+            &entry_hop,
+            exit_hop.as_ref(),
             routing_mode,
             &xray_split,
         )?;
@@ -309,6 +341,8 @@ impl VpnManager {
             tun_active: use_tun,
             server_id: Some(server.id),
             server_name: Some(server.name.clone()),
+            exit_server_id: exit_server.map(|(srv, _, _, _)| srv.id),
+            exit_server_name: exit_server.map(|(srv, _, _, _)| srv.name.clone()),
             protocol: Some(protocol.kind.as_str().to_string()),
             protocol_title: Some(protocol.kind.title().to_string()),
             routing_mode: routing_mode.as_str().to_string(),
@@ -386,15 +420,12 @@ impl VpnManager {
     }
 }
 
-pub fn build_client_xray_config_json(
-    server_host: &str,
-    protocol: &ActiveProtocolConfig,
-    client: &VpnClientRecord,
-    wg_client: Option<&WireGuardClientData>,
-    routing_mode: RoutingMode,
-    split: &SplitTunnelSettings,
-) -> Result<String, VpnError> {
-    let proxy_outbound = match (protocol.kind, &protocol.settings) {
+fn build_single_outbound(
+    tag: &str,
+    hop: &VpnHop<'_>,
+    dialer_proxy: Option<&str>,
+) -> Result<Value, VpnError> {
+    let mut outbound = match (hop.protocol.kind, &hop.protocol.settings) {
         (
             ProtocolKind::VlessVision,
             ProtocolSettings::VlessReality {
@@ -404,16 +435,16 @@ pub fn build_client_xray_config_json(
                 ..
             },
         ) => json!({
-            "tag": "proxy",
+            "tag": tag,
             "protocol": "vless",
             "settings": {
                 "vnext": [
                     {
-                        "address": server_host,
-                        "port": protocol.port,
+                        "address": hop.server_host,
+                        "port": hop.protocol.port,
                         "users": [
                             {
-                                "id": client.uuid,
+                                "id": hop.client.uuid,
                                 "encryption": "none",
                                 "flow": "xtls-rprx-vision"
                             }
@@ -443,16 +474,16 @@ pub fn build_client_xray_config_json(
                 ..
             },
         ) => json!({
-            "tag": "proxy",
+            "tag": tag,
             "protocol": "vless",
             "settings": {
                 "vnext": [
                     {
-                        "address": server_host,
-                        "port": protocol.port,
+                        "address": hop.server_host,
+                        "port": hop.protocol.port,
                         "users": [
                             {
-                                "id": client.uuid,
+                                "id": hop.client.uuid,
                                 "encryption": "none",
                                 "flow": ""
                             }
@@ -486,16 +517,16 @@ pub fn build_client_xray_config_json(
                 ..
             },
         ) => json!({
-            "tag": "proxy",
+            "tag": tag,
             "protocol": "vless",
             "settings": {
                 "vnext": [
                     {
-                        "address": server_host,
-                        "port": protocol.port,
+                        "address": hop.server_host,
+                        "port": hop.protocol.port,
                         "users": [
                             {
-                                "id": client.uuid,
+                                "id": hop.client.uuid,
                                 "encryption": "none",
                                 "flow": ""
                             }
@@ -519,17 +550,57 @@ pub fn build_client_xray_config_json(
             }
         }),
         (
+            ProtocolKind::VlessWs,
+            ProtocolSettings::VlessWsTls {
+                sni,
+                ws_path,
+                cert_sha256,
+                ..
+            },
+        ) => json!({
+            "tag": tag,
+            "protocol": "vless",
+            "settings": {
+                "vnext": [
+                    {
+                        "address": hop.server_host,
+                        "port": hop.protocol.port,
+                        "users": [
+                            {
+                                "id": hop.client.uuid,
+                                "encryption": "none",
+                                "flow": ""
+                            }
+                        ]
+                    }
+                ]
+            },
+            "streamSettings": {
+                "network": "ws",
+                "wsSettings": {
+                    "path": ws_path
+                },
+                "security": "tls",
+                "tlsSettings": {
+                    "serverName": sni,
+                    "alpn": ["http/1.1"],
+                    "pinnedPeerCertSha256": cert_sha256,
+                    "verifyPeerCertByName": sni
+                }
+            }
+        }),
+        (
             ProtocolKind::Hysteria2,
             ProtocolSettings::Hysteria2 {
                 sni, cert_sha256, ..
             },
         ) => json!({
-            "tag": "proxy",
+            "tag": tag,
             "protocol": "hysteria",
             "settings": {
                 "version": 2,
-                "address": server_host,
-                "port": protocol.port
+                "address": hop.server_host,
+                "port": hop.protocol.port
             },
             "streamSettings": {
                 "network": "hysteria",
@@ -542,24 +613,44 @@ pub fn build_client_xray_config_json(
                 },
                 "hysteriaSettings": {
                     "version": 2,
-                    "auth": client.hy2_password
+                    "auth": hop.client.hy2_password
                 }
             }
         }),
+        (
+            ProtocolKind::Shadowsocks2022,
+            ProtocolSettings::Shadowsocks2022 { method, server_psk },
+        ) => {
+            let client_psk = derive_ss2022_client_psk(hop.client);
+            json!({
+                "tag": tag,
+                "protocol": "shadowsocks",
+                "settings": {
+                    "servers": [
+                        {
+                            "address": hop.server_host,
+                            "port": hop.protocol.port,
+                            "method": method,
+                            "password": format!("{server_psk}:{client_psk}")
+                        }
+                    ]
+                }
+            })
+        }
         (
             ProtocolKind::Trojan,
             ProtocolSettings::Trojan {
                 sni, cert_sha256, ..
             },
         ) => json!({
-            "tag": "proxy",
+            "tag": tag,
             "protocol": "trojan",
             "settings": {
                 "servers": [
                     {
-                        "address": server_host,
-                        "port": protocol.port,
-                        "password": client.hy2_password
+                        "address": hop.server_host,
+                        "port": hop.protocol.port,
+                        "password": hop.client.hy2_password
                     }
                 ]
             },
@@ -575,21 +666,61 @@ pub fn build_client_xray_config_json(
             }
         }),
         (
+            ProtocolKind::VmessTls,
+            ProtocolSettings::VmessWsTls {
+                sni,
+                ws_path,
+                cert_sha256,
+                ..
+            },
+        ) => json!({
+            "tag": tag,
+            "protocol": "vmess",
+            "settings": {
+                "vnext": [
+                    {
+                        "address": hop.server_host,
+                        "port": hop.protocol.port,
+                        "users": [
+                            {
+                                "id": hop.client.uuid,
+                                "security": "auto"
+                            }
+                        ]
+                    }
+                ]
+            },
+            "streamSettings": {
+                "network": "ws",
+                "wsSettings": {
+                    "path": ws_path
+                },
+                "security": "tls",
+                "tlsSettings": {
+                    "serverName": sni,
+                    "alpn": ["http/1.1"],
+                    "pinnedPeerCertSha256": cert_sha256,
+                    "verifyPeerCertByName": sni
+                }
+            }
+        }),
+        (
             ProtocolKind::WireGuard,
             ProtocolSettings::WireGuard {
                 server_public_key, ..
             },
         ) => {
-            let wg = wg_client.ok_or_else(|| {
+            let wg = hop.wg_client.ok_or_else(|| {
                 VpnError::InvalidConfig("missing WireGuard client key".to_string())
             })?;
-            let endpoint_host = if server_host.contains(':') && !server_host.starts_with('[') {
-                format!("[{server_host}]")
-            } else {
-                server_host.to_string()
-            };
+            let endpoint_host =
+                if hop.server_host.contains(':') && !hop.server_host.starts_with('[') {
+                    format!("[{}]", hop.server_host)
+                } else {
+                    hop.server_host.to_string()
+                };
             json!({
-                "tag": "proxy",
+                "tag": tag,
                 "protocol": "wireguard",
                 "settings": {
                     "secretKey": wg.private_key,
@@ -597,7 +728,7 @@ pub fn build_client_xray_config_json(
                     "peers": [
                         {
                             "publicKey": server_public_key,
-                            "endpoint": format!("{endpoint_host}:{}", protocol.port),
+                            "endpoint": format!("{endpoint_host}:{}", hop.protocol.port),
                             "allowedIPs": ["0.0.0.0/0"]
                         }
                     ],
@@ -613,6 +744,32 @@ pub fn build_client_xray_config_json(
         }
     };
 
+    if let Some(dialer) = dialer_proxy
+        && let Some(obj) = outbound.as_object_mut()
+    {
+        let stream = obj.entry("streamSettings").or_insert_with(|| json!({}));
+        if let Some(stream_obj) = stream.as_object_mut() {
+            stream_obj.insert("sockopt".to_string(), json!({ "dialerProxy": dialer }));
+        }
+    }
+
+    Ok(outbound)
+}
+
+pub fn build_client_xray_config_json(
+    entry_hop: &VpnHop<'_>,
+    exit_hop: Option<&VpnHop<'_>>,
+    routing_mode: RoutingMode,
+    split: &SplitTunnelSettings,
+) -> Result<String, VpnError> {
+    let mut chain_outbounds = Vec::new();
+    if let Some(exit) = exit_hop {
+        chain_outbounds.push(build_single_outbound("proxy", exit, Some("entry"))?);
+        chain_outbounds.push(build_single_outbound("entry", entry_hop, None)?);
+    } else {
+        chain_outbounds.push(build_single_outbound("proxy", entry_hop, None)?);
+    }
+
     let direct_outbound = json!({
         "tag": "direct",
         "protocol": "freedom"
@@ -627,12 +784,17 @@ pub fn build_client_xray_config_json(
     let only_mode =
         routing_mode == RoutingMode::Global && split.enabled && split.mode == Some(SplitMode::Only);
 
-    let outbounds: Vec<Value> = match (routing_mode, only_mode) {
+    let mut outbounds: Vec<Value> = Vec::with_capacity(chain_outbounds.len() + 1);
+    match (routing_mode, only_mode) {
         (RoutingMode::Direct, _) | (RoutingMode::Global, true) => {
-            vec![direct_outbound, proxy_outbound]
+            outbounds.push(direct_outbound);
+            outbounds.extend(chain_outbounds);
         }
-        (RoutingMode::Global, false) => vec![proxy_outbound, direct_outbound],
-    };
+        (RoutingMode::Global, false) => {
+            outbounds.extend(chain_outbounds);
+            outbounds.push(direct_outbound);
+        }
+    }
 
     let mut rules: Vec<Value> = Vec::new();
     if routing_mode == RoutingMode::Global {
@@ -900,22 +1062,23 @@ mod tests {
             domains: vec![".ru".into(), "yandex.ru".into()],
             apps: vec![],
         };
-        let raw = build_client_xray_config_json(
-            "198.51.100.10",
-            &proto,
-            &sample_client(),
-            None,
-            RoutingMode::Global,
-            &split,
-        )
-        .unwrap();
+        let cli = sample_client();
+        let hop = VpnHop {
+            server_host: "198.51.100.10",
+            protocol: &proto,
+            client: &cli,
+            wg_client: None,
+        };
+        let raw = build_client_xray_config_json(&hop, None, RoutingMode::Global, &split).unwrap();
         let parsed: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(parsed["outbounds"][0]["tag"], "proxy");
         assert!(raw.contains("domain:ru"));
     }
 
     #[test]
-    fn builds_valid_client_config_for_hysteria2_trojan_and_wireguard() {
+    fn builds_valid_client_config_for_all_protocols_and_multihop_chain() {
+        let cli = sample_client();
+
         let hy2 = ActiveProtocolConfig {
             kind: ProtocolKind::Hysteria2,
             port: 8443,
@@ -926,10 +1089,14 @@ mod tests {
                 cert_sha256: "aa".repeat(32),
             },
         };
+        let hy2_hop = VpnHop {
+            server_host: "198.51.100.10",
+            protocol: &hy2,
+            client: &cli,
+            wg_client: None,
+        };
         let raw_hy2 = build_client_xray_config_json(
-            "198.51.100.10",
-            &hy2,
-            &sample_client(),
+            &hy2_hop,
             None,
             RoutingMode::Direct,
             &SplitTunnelSettings::default(),
@@ -938,6 +1105,14 @@ mod tests {
         assert!(!raw_hy2.contains("allowInsecure"));
         assert!(raw_hy2.contains("pinnedPeerCertSha256"));
 
+        let ss2022 = ActiveProtocolConfig {
+            kind: ProtocolKind::Shadowsocks2022,
+            port: 8388,
+            settings: ProtocolSettings::Shadowsocks2022 {
+                method: "2022-blake3-aes-256-gcm".into(),
+                server_psk: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into(),
+            },
+        };
         let trojan = ActiveProtocolConfig {
             kind: ProtocolKind::Trojan,
             port: 8444,
@@ -948,16 +1123,34 @@ mod tests {
                 cert_sha256: "bb".repeat(32),
             },
         };
-        let raw_trojan = build_client_xray_config_json(
-            "198.51.100.10",
-            &trojan,
-            &sample_client(),
-            None,
+        let entry_hop = VpnHop {
+            server_host: "198.51.100.10",
+            protocol: &trojan,
+            client: &cli,
+            wg_client: None,
+        };
+        let exit_hop = VpnHop {
+            server_host: "203.0.113.20",
+            protocol: &ss2022,
+            client: &cli,
+            wg_client: None,
+        };
+        let raw_chain = build_client_xray_config_json(
+            &entry_hop,
+            Some(&exit_hop),
             RoutingMode::Global,
             &SplitTunnelSettings::default(),
         )
         .unwrap();
-        assert!(raw_trojan.contains("\"protocol\": \"trojan\""));
+        let parsed_chain: Value = serde_json::from_str(&raw_chain).unwrap();
+        assert_eq!(parsed_chain["outbounds"][0]["tag"], "proxy");
+        assert_eq!(parsed_chain["outbounds"][0]["protocol"], "shadowsocks");
+        assert_eq!(
+            parsed_chain["outbounds"][0]["streamSettings"]["sockopt"]["dialerProxy"],
+            "entry"
+        );
+        assert_eq!(parsed_chain["outbounds"][1]["tag"], "entry");
+        assert_eq!(parsed_chain["outbounds"][1]["protocol"], "trojan");
 
         let wg = ActiveProtocolConfig {
             kind: ProtocolKind::WireGuard,
@@ -971,11 +1164,15 @@ mod tests {
             private_key: "cpriv".into(),
             ip_address: "10.66.66.2".into(),
         };
+        let wg_hop = VpnHop {
+            server_host: "198.51.100.10",
+            protocol: &wg,
+            client: &cli,
+            wg_client: Some(&wg_cli),
+        };
         let raw_wg = build_client_xray_config_json(
-            "198.51.100.10",
-            &wg,
-            &sample_client(),
-            Some(&wg_cli),
+            &wg_hop,
+            None,
             RoutingMode::Global,
             &SplitTunnelSettings::default(),
         )

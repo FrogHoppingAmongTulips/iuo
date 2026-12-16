@@ -1,6 +1,11 @@
 use crate::core::wireguard::build_wg_client_config;
-use crate::core::xray::{ActiveProtocolConfig, ProtocolKind, ProtocolSettings};
+use crate::core::xray::{
+    ActiveProtocolConfig, ProtocolKind, ProtocolSettings, derive_ss2022_client_psk,
+};
 use crate::infra::db::VpnClientRecord;
+use base64::Engine;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use serde_json::json;
 
 #[derive(Debug, Clone)]
 pub struct ClientLink {
@@ -177,6 +182,79 @@ pub fn build_client_links(
                     });
                 }
             }
+            (
+                ProtocolKind::VlessWs,
+                ProtocolSettings::VlessWsTls {
+                    sni,
+                    ws_path,
+                    cert_sha256,
+                    ..
+                },
+            ) => {
+                let label = format!("{server_name} | {} | WS TLS", client.name);
+                let uri = format!(
+                    "vless://{}@{}:{}?encryption=none&security=tls&sni={}&allowInsecure=1&pcs={}&alpn=http%2F1.1&type=ws&path={}#{}",
+                    client.uuid,
+                    uri_host,
+                    proto.port,
+                    urlencoding::encode(sni),
+                    urlencoding::encode(cert_sha256),
+                    urlencoding::encode(ws_path),
+                    urlencoding::encode(&label),
+                );
+                links.push(ClientLink {
+                    protocol: ProtocolKind::VlessWs,
+                    label,
+                    uri,
+                });
+            }
+            (
+                ProtocolKind::Shadowsocks2022,
+                ProtocolSettings::Shadowsocks2022 { method, server_psk },
+            ) => {
+                let label = format!("{server_name} | {} | SS2022", client.name);
+                let client_psk = derive_ss2022_client_psk(client);
+                let userinfo = format!("{method}:{server_psk}:{client_psk}");
+                let encoded_userinfo = URL_SAFE_NO_PAD.encode(userinfo.as_bytes());
+                let uri = format!(
+                    "ss://{}@{}:{}#{}",
+                    encoded_userinfo,
+                    uri_host,
+                    proto.port,
+                    urlencoding::encode(&label),
+                );
+                links.push(ClientLink {
+                    protocol: ProtocolKind::Shadowsocks2022,
+                    label,
+                    uri,
+                });
+            }
+            (ProtocolKind::VmessTls, ProtocolSettings::VmessWsTls { sni, ws_path, .. }) => {
+                let label = format!("{server_name} | {} | VMess", client.name);
+                let payload = json!({
+                    "v": "2",
+                    "ps": label,
+                    "add": host.trim(),
+                    "port": proto.port.to_string(),
+                    "id": client.uuid,
+                    "aid": "0",
+                    "scy": "auto",
+                    "net": "ws",
+                    "type": "none",
+                    "host": sni,
+                    "path": ws_path,
+                    "tls": "tls",
+                    "sni": sni,
+                    "alpn": "http/1.1",
+                });
+                let encoded = STANDARD.encode(payload.to_string().as_bytes());
+                let uri = format!("vmess://{encoded}");
+                links.push(ClientLink {
+                    protocol: ProtocolKind::VmessTls,
+                    label,
+                    uri,
+                });
+            }
             _ => {}
         }
     }
@@ -272,6 +350,36 @@ mod tests {
                 },
             },
             ActiveProtocolConfig {
+                kind: ProtocolKind::VlessWs,
+                port: 2083,
+                settings: ProtocolSettings::VlessWsTls {
+                    sni: "www.cloudflare.com".into(),
+                    ws_path: "/ws_demo".into(),
+                    cert_path: "/etc/ws.crt".into(),
+                    key_path: "/etc/ws.key".into(),
+                    cert_sha256: "112233".into(),
+                },
+            },
+            ActiveProtocolConfig {
+                kind: ProtocolKind::Shadowsocks2022,
+                port: 8388,
+                settings: ProtocolSettings::Shadowsocks2022 {
+                    method: "2022-blake3-aes-256-gcm".into(),
+                    server_psk: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=".into(),
+                },
+            },
+            ActiveProtocolConfig {
+                kind: ProtocolKind::VmessTls,
+                port: 2087,
+                settings: ProtocolSettings::VmessWsTls {
+                    sni: "www.cloudflare.com".into(),
+                    ws_path: "/vm_demo".into(),
+                    cert_path: "/etc/vm.crt".into(),
+                    key_path: "/etc/vm.key".into(),
+                    cert_sha256: "445566".into(),
+                },
+            },
+            ActiveProtocolConfig {
                 kind: ProtocolKind::WireGuard,
                 port: 51820,
                 settings: ProtocolSettings::WireGuard {
@@ -293,13 +401,16 @@ mod tests {
             &protocols,
             Some(&wg),
         );
-        assert_eq!(links.len(), 6);
+        assert_eq!(links.len(), 9);
         assert!(links[0].uri.contains("flow=xtls-rprx-vision"));
         assert!(links[1].uri.contains("type=xhttp"));
         assert!(links[2].uri.contains("type=grpc&serviceName=grpc_test"));
         assert!(links[3].uri.contains("pinSHA256=deadbeef"));
         assert!(links[4].uri.contains("trojan://"));
-        assert!(links[5].uri.contains("PublicKey = spub"));
+        assert!(links[5].uri.contains("type=ws"));
+        assert!(links[6].uri.starts_with("ss://"));
+        assert!(links[7].uri.starts_with("vmess://"));
+        assert!(links[8].uri.contains("PublicKey = spub"));
     }
 
     #[test]

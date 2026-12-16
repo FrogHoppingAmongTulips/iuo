@@ -1,6 +1,8 @@
 use crate::core::monitor::XRAY_CONFIG_PATH;
 use crate::infra::db::VpnClientRecord;
 use crate::infra::ssh::{RemoteExecutor, SshError};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use rand::RngCore;
 use rand::rngs::OsRng;
 use rcgen::generate_simple_self_signed;
@@ -18,6 +20,11 @@ pub const HY2_CERT_PATH: &str = "/usr/local/etc/xray/certs/hy2.crt";
 pub const HY2_KEY_PATH: &str = "/usr/local/etc/xray/certs/hy2.key";
 pub const TROJAN_CERT_PATH: &str = "/usr/local/etc/xray/certs/trojan.crt";
 pub const TROJAN_KEY_PATH: &str = "/usr/local/etc/xray/certs/trojan.key";
+pub const VLESS_WS_CERT_PATH: &str = "/usr/local/etc/xray/certs/vless_ws.crt";
+pub const VLESS_WS_KEY_PATH: &str = "/usr/local/etc/xray/certs/vless_ws.key";
+pub const VMESS_CERT_PATH: &str = "/usr/local/etc/xray/certs/vmess.crt";
+pub const VMESS_KEY_PATH: &str = "/usr/local/etc/xray/certs/vmess.key";
+pub const SS2022_METHOD: &str = "2022-blake3-aes-256-gcm";
 pub const DEFAULT_REALITY_SNI: &str = "www.microsoft.com";
 pub const DEFAULT_HY2_SNI: &str = "cloudflare-dns.com";
 pub const DEFAULT_TROJAN_SNI: &str = "www.cloudflare.com";
@@ -46,18 +53,24 @@ pub enum ProtocolKind {
     VlessVision,
     VlessXhttp,
     VlessGrpc,
+    VlessWs,
     Hysteria2,
+    Shadowsocks2022,
     Trojan,
+    VmessTls,
     WireGuard,
 }
 
 impl ProtocolKind {
-    pub const ALL: [ProtocolKind; 6] = [
+    pub const ALL: [ProtocolKind; 9] = [
         ProtocolKind::VlessVision,
         ProtocolKind::VlessXhttp,
         ProtocolKind::VlessGrpc,
+        ProtocolKind::VlessWs,
         ProtocolKind::Hysteria2,
+        ProtocolKind::Shadowsocks2022,
         ProtocolKind::Trojan,
+        ProtocolKind::VmessTls,
         ProtocolKind::WireGuard,
     ];
 
@@ -66,8 +79,11 @@ impl ProtocolKind {
             Self::VlessVision => "vless_vision",
             Self::VlessXhttp => "vless_xhttp",
             Self::VlessGrpc => "vless_grpc",
+            Self::VlessWs => "vless_ws",
             Self::Hysteria2 => "hysteria2",
+            Self::Shadowsocks2022 => "shadowsocks_2022",
             Self::Trojan => "trojan",
+            Self::VmessTls => "vmess_tls",
             Self::WireGuard => "wireguard",
         }
     }
@@ -77,8 +93,11 @@ impl ProtocolKind {
             "vless_vision" => Some(Self::VlessVision),
             "vless_xhttp" => Some(Self::VlessXhttp),
             "vless_grpc" => Some(Self::VlessGrpc),
+            "vless_ws" => Some(Self::VlessWs),
             "hysteria2" => Some(Self::Hysteria2),
+            "shadowsocks_2022" => Some(Self::Shadowsocks2022),
             "trojan" => Some(Self::Trojan),
+            "vmess_tls" => Some(Self::VmessTls),
             "wireguard" => Some(Self::WireGuard),
             _ => None,
         }
@@ -89,8 +108,11 @@ impl ProtocolKind {
             Self::VlessVision => "VLESS REALITY Vision",
             Self::VlessXhttp => "VLESS REALITY XHTTP",
             Self::VlessGrpc => "VLESS REALITY gRPC",
+            Self::VlessWs => "VLESS WebSocket TLS",
             Self::Hysteria2 => "Hysteria 2",
+            Self::Shadowsocks2022 => "Shadowsocks 2022",
             Self::Trojan => "Trojan TLS",
+            Self::VmessTls => "VMess WS TLS",
             Self::WireGuard => "WireGuard",
         }
     }
@@ -100,8 +122,11 @@ impl ProtocolKind {
             Self::VlessVision => 443,
             Self::VlessXhttp => 8443,
             Self::VlessGrpc => 2053,
+            Self::VlessWs => 2083,
             Self::Hysteria2 => 443,
+            Self::Shadowsocks2022 => 8388,
             Self::Trojan => 8444,
+            Self::VmessTls => 2087,
             Self::WireGuard => 51820,
         }
     }
@@ -111,15 +136,24 @@ impl ProtocolKind {
             Self::VlessVision => &[443, 2053, 2083, 2087],
             Self::VlessXhttp => &[8443, 2096, 2087, 2053],
             Self::VlessGrpc => &[2053, 2083, 2087, 2096, 8445],
+            Self::VlessWs => &[2083, 2096, 8446, 9444],
             Self::Hysteria2 => &[443, 8443, 2053, 2083, 2096],
+            Self::Shadowsocks2022 => &[8388, 8389, 8390, 9388],
             Self::Trojan => &[8444, 2083, 2087, 2096, 9443],
+            Self::VmessTls => &[2087, 2096, 8447, 9445],
             Self::WireGuard => &[51820, 51821, 51822, 4500],
         }
     }
 
     pub fn transport_proto(self) -> &'static str {
         match self {
-            Self::VlessVision | Self::VlessXhttp | Self::VlessGrpc | Self::Trojan => "tcp",
+            Self::VlessVision
+            | Self::VlessXhttp
+            | Self::VlessGrpc
+            | Self::VlessWs
+            | Self::Shadowsocks2022
+            | Self::Trojan
+            | Self::VmessTls => "tcp",
             Self::Hysteria2 | Self::WireGuard => "udp",
         }
     }
@@ -143,14 +177,32 @@ pub enum ProtocolSettings {
         #[serde(default)]
         grpc_service_name: Option<String>,
     },
+    VlessWsTls {
+        sni: String,
+        ws_path: String,
+        cert_path: String,
+        key_path: String,
+        cert_sha256: String,
+    },
     Hysteria2 {
         sni: String,
         cert_path: String,
         key_path: String,
         cert_sha256: String,
     },
+    Shadowsocks2022 {
+        method: String,
+        server_psk: String,
+    },
     Trojan {
         sni: String,
+        cert_path: String,
+        key_path: String,
+        cert_sha256: String,
+    },
+    VmessWsTls {
+        sni: String,
+        ws_path: String,
         cert_path: String,
         key_path: String,
         cert_sha256: String,
@@ -285,6 +337,20 @@ pub fn generate_random_hex(byte_len: usize) -> String {
     let mut buf = vec![0u8; byte_len];
     OsRng.fill_bytes(&mut buf);
     hex::encode(buf)
+}
+
+pub fn generate_random_base64(byte_len: usize) -> String {
+    let mut buf = vec![0u8; byte_len];
+    OsRng.fill_bytes(&mut buf);
+    STANDARD.encode(buf)
+}
+
+pub fn derive_ss2022_client_psk(client: &VpnClientRecord) -> String {
+    let digest = Sha256::digest(format!(
+        "iuo-ss2022:{}:{}",
+        client.uuid, client.hy2_password
+    ));
+    STANDARD.encode(digest)
 }
 
 pub fn build_xray_config_json(
@@ -544,6 +610,141 @@ pub fn build_xray_config_json(
                         "security": "tls",
                         "tlsSettings": {
                             "alpn": ["h2", "http/1.1"],
+                            "certificates": [
+                                {
+                                    "certificateFile": cert_path,
+                                    "keyFile": key_path,
+                                }
+                            ]
+                        }
+                    },
+                    "sniffing": {
+                        "enabled": true,
+                        "destOverride": ["http", "tls", "quic"],
+                        "routeOnly": true,
+                    }
+                }));
+            }
+            (
+                ProtocolKind::VlessWs,
+                ProtocolSettings::VlessWsTls {
+                    ws_path,
+                    cert_path,
+                    key_path,
+                    ..
+                },
+            ) => {
+                let xray_clients: Vec<Value> = clients
+                    .iter()
+                    .filter(|c| c.enabled != 0)
+                    .map(|c| {
+                        json!({
+                            "id": c.uuid,
+                            "flow": "",
+                            "email": format!("iuo-u{}-ws", c.id),
+                            "level": 0,
+                        })
+                    })
+                    .collect();
+
+                inbounds.push(json!({
+                    "tag": "vless-ws",
+                    "listen": "0.0.0.0",
+                    "port": proto.port,
+                    "protocol": "vless",
+                    "settings": {
+                        "clients": xray_clients,
+                        "decryption": "none",
+                    },
+                    "streamSettings": {
+                        "network": "ws",
+                        "wsSettings": {
+                            "path": ws_path,
+                        },
+                        "security": "tls",
+                        "tlsSettings": {
+                            "alpn": ["http/1.1"],
+                            "certificates": [
+                                {
+                                    "certificateFile": cert_path,
+                                    "keyFile": key_path,
+                                }
+                            ]
+                        }
+                    },
+                    "sniffing": {
+                        "enabled": true,
+                        "destOverride": ["http", "tls", "quic"],
+                        "routeOnly": true,
+                    }
+                }));
+            }
+            (
+                ProtocolKind::Shadowsocks2022,
+                ProtocolSettings::Shadowsocks2022 { method, server_psk },
+            ) => {
+                let ss_clients: Vec<Value> = clients
+                    .iter()
+                    .filter(|c| c.enabled != 0)
+                    .map(|c| {
+                        json!({
+                            "password": derive_ss2022_client_psk(c),
+                            "email": format!("iuo-u{}-ss2022", c.id),
+                            "level": 0,
+                        })
+                    })
+                    .collect();
+
+                inbounds.push(json!({
+                    "tag": "shadowsocks-2022",
+                    "listen": "0.0.0.0",
+                    "port": proto.port,
+                    "protocol": "shadowsocks",
+                    "settings": {
+                        "method": method,
+                        "password": server_psk,
+                        "network": "tcp,udp",
+                        "clients": ss_clients,
+                    }
+                }));
+            }
+            (
+                ProtocolKind::VmessTls,
+                ProtocolSettings::VmessWsTls {
+                    ws_path,
+                    cert_path,
+                    key_path,
+                    ..
+                },
+            ) => {
+                let vmess_clients: Vec<Value> = clients
+                    .iter()
+                    .filter(|c| c.enabled != 0)
+                    .map(|c| {
+                        json!({
+                            "id": c.uuid,
+                            "email": format!("iuo-u{}-vmess", c.id),
+                            "level": 0,
+                        })
+                    })
+                    .collect();
+
+                inbounds.push(json!({
+                    "tag": "vmess-tls",
+                    "listen": "0.0.0.0",
+                    "port": proto.port,
+                    "protocol": "vmess",
+                    "settings": {
+                        "clients": vmess_clients,
+                    },
+                    "streamSettings": {
+                        "network": "ws",
+                        "wsSettings": {
+                            "path": ws_path,
+                        },
+                        "security": "tls",
+                        "tlsSettings": {
+                            "alpn": ["http/1.1"],
                             "certificates": [
                                 {
                                     "certificateFile": cert_path,
