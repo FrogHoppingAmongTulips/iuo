@@ -489,7 +489,6 @@ mod tests {
             uuid: "550e8400-e29b-41d4-a716-446655440000".into(),
             hy2_password: "secret-hy2-password".into(),
             enabled: 1,
-            created_at: 0,
         }
     }
 

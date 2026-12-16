@@ -20,22 +20,15 @@ pub struct ServerRecord {
     pub port: i64,
     pub username: String,
     pub encrypted_private_key: String,
-    pub public_key: String,
     pub host_fingerprint: Option<String>,
-    pub created_at: i64,
-    pub updated_at: i64,
 }
 
 #[derive(Debug, Clone, FromRow)]
 pub struct ServerProtocolRecord {
-    pub id: i64,
-    pub server_id: i64,
     pub protocol: String,
     pub enabled: i64,
     pub port: i64,
     pub encrypted_settings: String,
-    pub created_at: i64,
-    pub updated_at: i64,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -46,15 +39,12 @@ pub struct VpnClientRecord {
     pub uuid: String,
     pub hy2_password: String,
     pub enabled: i64,
-    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, FromRow)]
 pub struct UiStateRecord {
-    pub telegram_id: i64,
     pub active_server_id: Option<i64>,
     pub active_screen: String,
-    pub updated_at: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -119,7 +109,7 @@ impl Database {
 
     pub async fn list_servers(&self) -> Result<Vec<ServerRecord>, DbError> {
         let rows = sqlx::query_as::<_, ServerRecord>(
-            "SELECT id, name, host, port, username, encrypted_private_key, public_key, host_fingerprint, created_at, updated_at
+            "SELECT id, name, host, port, username, encrypted_private_key, host_fingerprint
              FROM servers
              ORDER BY id ASC",
         )
@@ -130,7 +120,7 @@ impl Database {
 
     pub async fn get_server(&self, id: i64) -> Result<Option<ServerRecord>, DbError> {
         let row = sqlx::query_as::<_, ServerRecord>(
-            "SELECT id, name, host, port, username, encrypted_private_key, public_key, host_fingerprint, created_at, updated_at
+            "SELECT id, name, host, port, username, encrypted_private_key, host_fingerprint
              FROM servers
              WHERE id = ?1",
         )
@@ -197,7 +187,7 @@ impl Database {
         protocol: &str,
     ) -> Result<Option<ServerProtocolRecord>, DbError> {
         let row = sqlx::query_as::<_, ServerProtocolRecord>(
-            "SELECT id, server_id, protocol, enabled, port, encrypted_settings, created_at, updated_at
+            "SELECT protocol, enabled, port, encrypted_settings
              FROM server_protocols
              WHERE server_id = ?1 AND protocol = ?2",
         )
@@ -210,7 +200,7 @@ impl Database {
 
     pub async fn list_protocols(&self, server_id: i64) -> Result<Vec<ServerProtocolRecord>, DbError> {
         let rows = sqlx::query_as::<_, ServerProtocolRecord>(
-            "SELECT id, server_id, protocol, enabled, port, encrypted_settings, created_at, updated_at
+            "SELECT protocol, enabled, port, encrypted_settings
              FROM server_protocols
              WHERE server_id = ?1
              ORDER BY id ASC",
@@ -248,7 +238,7 @@ impl Database {
 
     pub async fn get_client(&self, id: i64) -> Result<Option<VpnClientRecord>, DbError> {
         let row = sqlx::query_as::<_, VpnClientRecord>(
-            "SELECT id, server_id, name, uuid, hy2_password, enabled, created_at
+            "SELECT id, server_id, name, uuid, hy2_password, enabled
              FROM vpn_clients
              WHERE id = ?1",
         )
@@ -260,7 +250,7 @@ impl Database {
 
     pub async fn list_clients(&self, server_id: i64) -> Result<Vec<VpnClientRecord>, DbError> {
         let rows = sqlx::query_as::<_, VpnClientRecord>(
-            "SELECT id, server_id, name, uuid, hy2_password, enabled, created_at
+            "SELECT id, server_id, name, uuid, hy2_password, enabled
              FROM vpn_clients
              WHERE server_id = ?1
              ORDER BY id ASC",
@@ -273,7 +263,7 @@ impl Database {
 
     pub async fn list_all_clients(&self) -> Result<Vec<VpnClientRecord>, DbError> {
         let rows = sqlx::query_as::<_, VpnClientRecord>(
-            "SELECT id, server_id, name, uuid, hy2_password, enabled, created_at
+            "SELECT id, server_id, name, uuid, hy2_password, enabled
              FROM vpn_clients
              ORDER BY server_id ASC, id ASC",
         )
@@ -316,7 +306,7 @@ impl Database {
 
     pub async fn get_ui_state(&self, telegram_id: i64) -> Result<Option<UiStateRecord>, DbError> {
         let row = sqlx::query_as::<_, UiStateRecord>(
-            "SELECT telegram_id, active_server_id, active_screen, updated_at
+            "SELECT active_server_id, active_screen
              FROM ui_state
              WHERE telegram_id = ?1",
         )

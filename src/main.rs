@@ -1,15 +1,12 @@
-#[allow(dead_code)]
+mod bot;
 mod config;
-#[allow(dead_code)]
 mod core;
-#[allow(dead_code)]
 mod crypto;
-#[allow(dead_code)]
 mod db;
-#[allow(dead_code)]
 mod ssh;
 
 use crate::config::AppConfig;
+use crate::core::AppCore;
 use crate::crypto::Crypto;
 use crate::db::Database;
 use tracing_subscriber::EnvFilter;
@@ -17,13 +14,17 @@ use tracing_subscriber::EnvFilter;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
         .init();
 
     let cfg = AppConfig::from_env()?;
-    let _crypto = Crypto::new(&cfg.master_key);
-    let _db = Database::connect(&cfg.database_url).await?;
+    let crypto = Crypto::new(&cfg.master_key);
+    let db = Database::connect(&cfg.database_url).await?;
+    let core = AppCore::new(db, crypto);
 
-    tracing::info!("конфигурация и база данных инициализированы");
+    tracing::info!("бот запущен");
+    bot::run_bot(cfg.bot_token, core, cfg.admin_telegram_id).await;
     Ok(())
 }

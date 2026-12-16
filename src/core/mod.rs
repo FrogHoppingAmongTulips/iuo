@@ -286,14 +286,10 @@ impl AppCore {
         desired_records.retain(|r| r.protocol != kind.as_str());
         if enable_now {
             desired_records.push(ServerProtocolRecord {
-                id: 0,
-                server_id,
                 protocol: kind.as_str().to_string(),
                 enabled: 1,
                 port: i64::from(port),
                 encrypted_settings: encrypted_settings.clone(),
-                created_at: 0,
-                updated_at: 0,
             });
         }
 
