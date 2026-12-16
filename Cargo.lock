@@ -4125,7 +4125,7 @@ dependencies = [
 
 [[package]]
 name = "tgvpn"
-version = "0.1.0"
+version = "0.3.0"
 dependencies = [
  "aes-gcm 0.10.3",
  "axum",
@@ -4143,6 +4143,7 @@ dependencies = [
  "sha2 0.10.9",
  "sqlx",
  "ssh-key 0.6.7",
+ "subtle",
  "teloxide",
  "thiserror",
  "tokio",

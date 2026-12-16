@@ -1,7 +1,15 @@
 [package]
 name = "tgvpn"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2024"
+
+[[bin]]
+name = "tgvpn"
+path = "src/main.rs"
+
+[[bin]]
+name = "tgvpn-agent"
+path = "src/bin/tgvpn-agent.rs"
 
 [dependencies]
 aes-gcm = "0.10"
@@ -20,9 +28,10 @@ serde_json = "1"
 sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "derive"] }
 ssh-key = { version = "0.6", features = ["ed25519", "rand_core"] }
+subtle = "2"
 teloxide = { version = "0.17", default-features = false, features = ["rustls", "ctrlc_handler"] }
 thiserror = "2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net", "process"] }
 tower-http = { version = "0.6", features = ["fs", "cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
