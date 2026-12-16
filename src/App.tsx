@@ -9,6 +9,7 @@ import type { ClientLinkItem, ScreenTab, ServerItem, VpnStatus } from "./types";
 
 const DEFAULT_VPN_STATUS: VpnStatus = {
   connected: false,
+  tunnel_healthy: false,
   server_id: null,
   server_name: null,
   protocol: null,
@@ -114,7 +115,7 @@ export function App() {
 
   if (booting) {
     return (
-      <main className="flex h-screen w-screen items-center justify-center bg-[#020826] text-white">
+      <main className="flex h-screen w-screen items-center justify-center bg-[#0b0b0d] text-white">
         <span className="text-xl font-semibold tracking-[0.2em] lowercase">iuo</span>
       </main>
     );
@@ -122,10 +123,10 @@ export function App() {
 
   if (bootError) {
     return (
-      <main className="flex h-screen w-screen items-center justify-center bg-[#020826] px-6 text-white">
+      <main className="flex h-screen w-screen items-center justify-center bg-[#0b0b0d] px-6 text-white">
         <div className="max-w-sm text-center">
           <h1 className="text-lg font-medium">Startup error</h1>
-          <p className="mt-2 text-xs text-[#9cb4ff]">{bootError}</p>
+          <p className="mt-2 text-xs text-zinc-400">{bootError}</p>
         </div>
       </main>
     );
@@ -155,48 +156,50 @@ export function App() {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.25 }}
-          className="flex h-screen w-screen overflow-hidden bg-[#020826] text-white"
+          className="flex h-screen w-screen overflow-hidden bg-[#0b0b0d] text-white"
         >
-          <aside className="flex w-[248px] shrink-0 flex-col border-r border-[#6e90ff]/14 bg-[#030b33]">
+          <aside className="flex w-[236px] shrink-0 flex-col border-r border-white/[0.07] bg-[#0e0e11]">
             <div data-tauri-drag-region className="h-11 shrink-0" />
 
             <div className="flex items-center justify-between px-5 pb-5">
-              <span className="text-xl font-semibold tracking-[0.18em] text-white lowercase">
+              <span className="text-lg font-semibold tracking-[0.18em] text-white lowercase">
                 iuo
               </span>
               {vpnStatus.connected && (
-                <span className="rounded-full bg-[#0d2eff] px-2.5 py-0.5 text-[10px] font-medium text-white">
-                  ON
-                </span>
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    vpnStatus.tunnel_healthy ? "bg-[#3b82ff]" : "bg-[#dc143c]"
+                  }`}
+                />
               )}
             </div>
 
-            <div className="flex-1 space-y-1.5 overflow-y-auto px-3 pb-4">
+            <div className="flex-1 space-y-1 overflow-y-auto px-3 pb-4">
               {servers.map((srv) => {
                 const isActive = srv.id === activeServer.id;
-                const isProtectedNode = vpnStatus.connected && vpnStatus.server_id === srv.id;
+                const isVpnNode = vpnStatus.connected && vpnStatus.server_id === srv.id;
                 return (
                   <button
                     key={srv.id}
                     type="button"
                     onClick={() => selectServer(srv.id)}
-                    className={`w-full rounded-xl px-4 py-3 text-left transition ${
+                    className={`w-full rounded-xl border px-3.5 py-2.5 text-left transition ${
                       isActive
-                        ? "bg-[#0d2eff] text-white"
-                        : "text-[#b8cbff] hover:bg-[#07165c] hover:text-white"
+                        ? "border-white/12 bg-[#1a1a1f] text-white"
+                        : "border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <p className="truncate text-sm font-medium">{srv.name}</p>
-                      {isProtectedNode && (
-                        <span className="h-2 w-2 shrink-0 rounded-full bg-white" />
+                      {isVpnNode && (
+                        <span
+                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                            vpnStatus.tunnel_healthy ? "bg-[#4f8dff]" : "bg-[#ff3b4e]"
+                          }`}
+                        />
                       )}
                     </div>
-                    <p
-                      className={`mono-nums mt-0.5 truncate text-[11px] ${
-                        isActive ? "text-white/80" : "text-[#718ee0]"
-                      }`}
-                    >
+                    <p className="mono-nums mt-0.5 truncate text-[11px] text-zinc-500">
                       {srv.host}
                     </p>
                   </button>
@@ -204,30 +207,25 @@ export function App() {
               })}
             </div>
 
-            <div className="border-t border-[#6e90ff]/14 p-3">
+            <div className="border-t border-white/[0.07] p-3">
               <button
                 type="button"
                 onClick={() => setShowConnectModal(true)}
-                className="w-full rounded-full bg-white py-2.5 text-xs font-medium text-[#020826] transition hover:bg-[#dfe8ff] active:scale-[0.99]"
+                className="w-full rounded-full border border-white/14 bg-white/[0.04] py-2.5 text-xs font-medium text-white transition hover:bg-white/[0.1] active:scale-[0.99]"
               >
                 Add server
               </button>
             </div>
           </aside>
 
-          <div className="flex min-w-0 flex-1 flex-col bg-[#020826]">
+          <div className="flex min-w-0 flex-1 flex-col bg-[#0b0b0d]">
             <header
               data-tauri-drag-region
-              className="flex h-14 shrink-0 items-center justify-between border-b border-[#6e90ff]/14 px-8"
+              className="relative z-20 flex h-14 shrink-0 items-center justify-between border-b border-white/[0.07] bg-[#0b0b0d]/85 px-8 backdrop-blur-md"
             >
-              <div className="flex min-w-0 items-baseline gap-3">
-                <h1 className="truncate text-base font-medium text-white">{activeServer.name}</h1>
-                <span className="mono-nums truncate text-xs text-[#7c9aff]">
-                  {activeServer.username}@{activeServer.host}:{activeServer.port}
-                </span>
-              </div>
+              <h1 className="truncate text-sm font-medium text-white">{activeServer.name}</h1>
 
-              <div className="inline-grid shrink-0 grid-cols-2 rounded-full bg-[#051042] p-1">
+              <div className="inline-grid shrink-0 grid-cols-2 rounded-full border border-white/[0.08] bg-[#141417] p-1">
                 {tabs.map((tab) => {
                   const isActive = activeTab === tab.id;
                   return (
@@ -236,7 +234,7 @@ export function App() {
                       type="button"
                       onClick={() => selectTab(tab.id)}
                       className={`relative rounded-full px-5 py-1.5 text-xs font-medium transition ${
-                        isActive ? "text-[#020826]" : "text-[#9cb4ff] hover:text-white"
+                        isActive ? "text-[#0b0b0d]" : "text-zinc-400 hover:text-white"
                       }`}
                     >
                       {isActive && (
@@ -253,7 +251,11 @@ export function App() {
               </div>
             </header>
 
-            <main className="flex-1 overflow-y-auto px-8 py-7">
+            <main
+              className={`relative flex-1 ${
+                activeTab === "vpn" ? "overflow-hidden" : "overflow-y-auto px-8 py-7"
+              }`}
+            >
               <AnimatePresence mode="wait">
                 {activeTab === "vpn" ? (
                   <VpnView

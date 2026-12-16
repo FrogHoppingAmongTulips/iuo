@@ -6,7 +6,7 @@
   #root {
     min-height: 100%;
     height: 100%;
-    background-color: #020826;
+    background-color: #0b0b0d;
     color: #ffffff;
     font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Display", "Segoe UI", sans-serif;
     overscroll-behavior: none;
@@ -19,6 +19,16 @@
     user-select: text;
   }
 
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+  }
+
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -29,12 +39,12 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: rgba(145, 175, 255, 0.22);
+    background: rgba(255, 255, 255, 0.14);
     border-radius: 999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.36);
+    background: rgba(255, 255, 255, 0.28);
   }
 }
 

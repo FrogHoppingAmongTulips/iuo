@@ -58,6 +58,7 @@ export interface ClientLinksData {
 
 export interface VpnStatus {
   connected: boolean;
+  tunnel_healthy: boolean;
   server_id: number | null;
   server_name: string | null;
   protocol: string | null;
@@ -70,6 +71,7 @@ export interface VpnStatus {
 }
 
 export interface NetworkProbe {
+  healthy: boolean;
   public_ip: string | null;
   latency_ms: number | null;
 }

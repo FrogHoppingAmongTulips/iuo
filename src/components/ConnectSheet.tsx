@@ -2,7 +2,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { desktopApi } from "../services/desktopApi";
 import type { ServerItem } from "../types";
-import { DitherBackdrop } from "./DitherBackdrop";
 
 interface ConnectSheetProps {
   mode: "hero" | "modal";
@@ -60,7 +59,7 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
       setPhase("entering");
       timerRef.current = window.setTimeout(() => {
         onConnected(server);
-      }, 320);
+      }, 280);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to connect to server.");
       setPhase("idle");
@@ -70,20 +69,20 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
   const fields = (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div>
-        <label className="mb-1.5 block text-xs font-medium text-[#c8d8ff]">Name</label>
+        <label className="mb-1.5 block text-xs font-medium text-zinc-400">Name</label>
         <input
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="DE-1"
+          placeholder="Server 1"
           disabled={isBusy}
-          className="w-full rounded-xl border border-[#6e90ff]/28 bg-[#030b33]/92 px-4 py-3 text-sm text-white placeholder-[#5670ba] outline-none transition focus:border-white"
+          className="w-full rounded-xl border border-white/10 bg-[#141417] px-4 py-3 text-sm text-white placeholder-zinc-600 outline-none transition focus:border-white/55"
         />
       </div>
 
       <div className="grid grid-cols-12 gap-3">
         <div className="col-span-8">
-          <label className="mb-1.5 block text-xs font-medium text-[#c8d8ff]">IP</label>
+          <label className="mb-1.5 block text-xs font-medium text-zinc-400">IP</label>
           <input
             type="text"
             value={host}
@@ -92,24 +91,26 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
             autoCapitalize="off"
             autoCorrect="off"
             disabled={isBusy}
-            className="mono-nums w-full rounded-xl border border-[#6e90ff]/28 bg-[#030b33]/92 px-4 py-3 text-sm text-white placeholder-[#5670ba] outline-none transition focus:border-white"
+            className="mono-nums w-full rounded-xl border border-white/10 bg-[#141417] px-4 py-3 text-sm text-white placeholder-zinc-600 outline-none transition focus:border-white/55"
           />
         </div>
         <div className="col-span-4">
-          <label className="mb-1.5 block text-xs font-medium text-[#c8d8ff]">Port</label>
+          <label className="mb-1.5 block text-xs font-medium text-zinc-400">Port</label>
           <input
-            type="number"
+            type="text"
+            inputMode="numeric"
             value={port}
-            onChange={(e) => setPort(e.target.value)}
+            onChange={(e) => setPort(e.target.value.replace(/[^0-9]/g, "").slice(0, 5))}
+            placeholder="22"
             disabled={isBusy}
-            className="mono-nums w-full rounded-xl border border-[#6e90ff]/28 bg-[#030b33]/92 px-4 py-3 text-sm text-white placeholder-[#5670ba] outline-none transition focus:border-white"
+            className="mono-nums w-full rounded-xl border border-white/10 bg-[#141417] px-4 py-3 text-sm text-white placeholder-zinc-600 outline-none transition focus:border-white/55"
           />
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-[#c8d8ff]">Username</label>
+          <label className="mb-1.5 block text-xs font-medium text-zinc-400">Username</label>
           <input
             type="text"
             value={username}
@@ -117,11 +118,11 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
             autoCapitalize="off"
             autoCorrect="off"
             disabled={isBusy}
-            className="mono-nums w-full rounded-xl border border-[#6e90ff]/28 bg-[#030b33]/92 px-4 py-3 text-sm text-white placeholder-[#5670ba] outline-none transition focus:border-white"
+            className="mono-nums w-full rounded-xl border border-white/10 bg-[#141417] px-4 py-3 text-sm text-white placeholder-zinc-600 outline-none transition focus:border-white/55"
           />
         </div>
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-[#c8d8ff]">Password</label>
+          <label className="mb-1.5 block text-xs font-medium text-zinc-400">Password</label>
           <div className="relative">
             <input
               type={showPassword ? "text" : "password"}
@@ -130,12 +131,12 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
               placeholder="••••••••"
               autoComplete="off"
               disabled={isBusy}
-              className="w-full rounded-xl border border-[#6e90ff]/28 bg-[#030b33]/92 py-3 pr-14 pl-4 text-sm text-white placeholder-[#5670ba] outline-none transition focus:border-white"
+              className="w-full rounded-xl border border-white/10 bg-[#141417] py-3 pr-14 pl-4 text-sm text-white placeholder-zinc-600 outline-none transition focus:border-white/55"
             />
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
-              className="absolute top-1/2 right-3 -translate-y-1/2 text-[11px] text-[#9cb4ff] transition hover:text-white"
+              className="absolute top-1/2 right-3 -translate-y-1/2 text-[11px] text-zinc-400 transition hover:text-white"
             >
               {showPassword ? "hide" : "show"}
             </button>
@@ -149,7 +150,7 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden rounded-xl bg-red-500/20 px-4 py-2.5 text-xs text-red-100"
+            className="overflow-hidden rounded-xl border border-red-500/30 bg-red-950/50 px-4 py-2.5 text-xs text-red-200"
           >
             {error}
           </motion.div>
@@ -159,7 +160,7 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
       <button
         type="submit"
         disabled={isBusy}
-        className="mt-2 w-full rounded-full bg-white py-3.5 text-sm font-medium text-[#020826] transition hover:bg-[#dfe8ff] active:scale-[0.99] disabled:opacity-65"
+        className="mt-2 w-full rounded-full bg-white py-3.5 text-sm font-medium text-[#0b0b0d] transition hover:bg-zinc-200 active:scale-[0.99] disabled:opacity-65"
       >
         {phase === "connecting"
           ? "Connecting..."
@@ -172,18 +173,14 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
 
   if (mode === "hero") {
     return (
-      <div className="relative flex h-screen w-screen flex-col items-center justify-center overflow-hidden bg-[#020826] text-white">
-        <DitherBackdrop active={isBusy} />
-        <div
-          data-tauri-drag-region
-          className="fixed top-0 right-0 left-0 z-20 h-11"
-        />
+      <div className="relative flex h-screen w-screen flex-col items-center justify-center overflow-hidden bg-[#0b0b0d] text-white">
+        <div data-tauri-drag-region className="fixed top-0 right-0 left-0 z-20 h-11" />
 
         <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={phase === "entering" ? { opacity: 0, y: -12 } : { opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-          className="relative z-10 w-full max-w-[420px] px-6"
+          initial={{ opacity: 0, y: 10 }}
+          animate={phase === "entering" ? { opacity: 0, y: -10 } : { opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          className="relative z-10 w-full max-w-[400px] px-6"
         >
           <h1 className="mb-10 text-center text-3xl font-semibold tracking-[0.18em] text-white lowercase">
             iuo
@@ -199,7 +196,7 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#020826]/88 p-6 backdrop-blur-xl"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6 backdrop-blur-xl"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isBusy && onClose) {
           onClose();
@@ -207,20 +204,20 @@ export function ConnectSheet({ mode, onClose, onConnected }: ConnectSheetProps) 
       }}
     >
       <motion.div
-        initial={{ opacity: 0, y: 12 }}
+        initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: 12 }}
+        exit={{ opacity: 0, y: 10 }}
         transition={{ duration: 0.22 }}
-        className="w-full max-w-[440px] rounded-2xl bg-[#040e3b] p-7 shadow-[0_32px_90px_rgba(0,0,0,0.65)]"
+        className="w-full max-w-[430px] rounded-2xl border border-white/10 bg-[#121215] p-7 shadow-2xl"
       >
         <div className="mb-6 flex items-center justify-between">
-          <h2 className="text-lg font-medium text-white">Add Server</h2>
+          <h2 className="text-base font-medium text-white">Add Server</h2>
           {onClose && (
             <button
               type="button"
               onClick={onClose}
               disabled={isBusy}
-              className="text-xs text-[#8da8ff] transition hover:text-white disabled:opacity-40"
+              className="text-xs text-zinc-400 transition hover:text-white disabled:opacity-40"
             >
               Close
             </button>

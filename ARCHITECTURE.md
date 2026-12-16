@@ -28,7 +28,7 @@ iuo/
 │   ├── services/
 │   │   └── desktopApi.ts
 │   └── components/
-│       ├── DitherBackdrop.tsx
+│       ├── AuraWaveCanvas.tsx
 │       ├── ConnectSheet.tsx
 │       ├── VpnView.tsx
 │       ├── ServerWorkspace.tsx
@@ -72,7 +72,7 @@ iuo/
   - `types/` — единые контракты данных IPC.
   - `services/desktopApi.ts` — типизированная обёртка над `invoke()` из `@tauri-apps/api/core`.
   - `assets/` — синяя иконка приложения.
-  - `components/` — minimalist English login (`DitherBackdrop`, `ConnectSheet`), 1-click desktop VPN view (`VpnView`), server & protocol management (`ServerWorkspace`), and QR fullscreen modal (`QrModal`).
+  - `components/` — matte dark login (`ConnectSheet`), 1-click desktop VPN view with reactive organic aura wave (`AuraWaveCanvas`, `VpnView`), Amnezia-style server tabs (`ServerWorkspace`: `Protocols` / `Clients` / `Manage`), and QR modal (`QrModal`).
 - `src-tauri/src/` (Backend — Rust + Tauri v2):
   - `commands/` — thin IPC layer (`servers`, `protocols`, `clients`, `vpn`, `monitor`).
   - `core/` — domain logic (`vpn` local Xray lifecycle/ping/IP probe, `xray`, `links`, `monitor`, `AppCore`).

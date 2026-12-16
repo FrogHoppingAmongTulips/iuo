@@ -58,6 +58,7 @@ function createPreviewApi() {
 
   let vpnStatus: VpnStatus = {
     connected: false,
+    tunnel_healthy: false,
     server_id: null,
     server_name: null,
     protocol: null,
@@ -74,7 +75,7 @@ function createPreviewApi() {
     : [
         {
           id: 1,
-          name: "DE-1",
+          name: "Server 1",
           host: "198.51.100.42",
           port: 22,
           username: "root",
@@ -82,7 +83,7 @@ function createPreviewApi() {
         },
         {
           id: 2,
-          name: "FI-2",
+          name: "Finland",
           host: "203.0.113.18",
           port: 22,
           username: "root",
@@ -110,7 +111,7 @@ function createPreviewApi() {
         id: "hysteria2",
         title: "Hysteria 2",
         transport: "UDP",
-        port: 443,
+        port: 8443,
         enabled: !startFresh,
       },
     ],
@@ -167,7 +168,13 @@ function createPreviewApi() {
     },
     deleteServer: async (id: number) => {
       if (vpnStatus.server_id === id) {
-        vpnStatus = { ...vpnStatus, connected: false, server_id: null, server_name: null };
+        vpnStatus = {
+          ...vpnStatus,
+          connected: false,
+          tunnel_healthy: false,
+          server_id: null,
+          server_name: null,
+        };
       }
       const idx = servers.findIndex((s) => s.id === id);
       if (idx >= 0) {
@@ -177,12 +184,22 @@ function createPreviewApi() {
     wipeServer: async (id: number) => {
       await delay(350);
       if (vpnStatus.server_id === id) {
-        vpnStatus = { ...vpnStatus, connected: false, server_id: null, server_name: null };
+        vpnStatus = {
+          ...vpnStatus,
+          connected: false,
+          tunnel_healthy: false,
+          server_id: null,
+          server_name: null,
+        };
       }
       const idx = servers.findIndex((s) => s.id === id);
       if (idx >= 0) {
         servers.splice(idx, 1);
       }
+    },
+    restartXray: async () => {
+      await delay(300);
+      return { status: "active" };
     },
     listProtocols: async (id: number): Promise<ProtocolItem[]> => [
       ...(protocolsByServer[id] ?? []),
@@ -202,7 +219,13 @@ function createPreviewApi() {
         item.id === kind ? { ...item, enabled: false } : item,
       );
       if (vpnStatus.server_id === id && vpnStatus.protocol === kind) {
-        vpnStatus = { ...vpnStatus, connected: false, protocol: null, protocol_title: null };
+        vpnStatus = {
+          ...vpnStatus,
+          connected: false,
+          tunnel_healthy: false,
+          protocol: null,
+          protocol_title: null,
+        };
       }
       return [...protocolsByServer[id]];
     },
@@ -248,7 +271,7 @@ function createPreviewApi() {
       protocol?: string,
       routingMode: RoutingMode = "global",
     ): Promise<VpnStatus> => {
-      await delay(450);
+      await delay(500);
       const srv = servers.find((s) => s.id === serverId);
       const protos = (protocolsByServer[serverId] ?? []).filter((p) => p.enabled);
       const chosen = protos.find((p) => p.id === protocol) ?? protos[0];
@@ -257,6 +280,7 @@ function createPreviewApi() {
       }
       vpnStatus = {
         connected: true,
+        tunnel_healthy: true,
         server_id: srv.id,
         server_name: srv.name,
         protocol: chosen.id,
@@ -274,6 +298,7 @@ function createPreviewApi() {
       vpnStatus = {
         ...vpnStatus,
         connected: false,
+        tunnel_healthy: false,
         server_id: null,
         server_name: null,
         protocol: null,
@@ -286,6 +311,7 @@ function createPreviewApi() {
     probeVpnNetwork: async (): Promise<NetworkProbe> => {
       await delay(220);
       return {
+        healthy: true,
         public_ip: vpnStatus.public_ip,
         latency_ms: vpnStatus.connected ? 32 : 44,
       };
@@ -320,6 +346,11 @@ export const desktopApi = {
     isDevPreview() && previewApi
       ? previewApi.wipeServer(serverId)
       : callCommand<void>("wipe_server", { serverId }),
+
+  restartXray: (serverId: number) =>
+    isDevPreview() && previewApi
+      ? previewApi.restartXray()
+      : callCommand<{ status: string }>("restart_server_xray", { serverId }),
 
   listProtocols: (serverId: number) =>
     isDevPreview() && previewApi

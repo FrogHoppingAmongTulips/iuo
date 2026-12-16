@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import QRCode from "qrcode";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { desktopApi } from "../services/desktopApi";
@@ -11,10 +11,15 @@ interface ServerWorkspaceProps {
   onOpenQr: (link: ClientLinkItem) => void;
 }
 
-const PROTOCOL_HINTS: Record<string, string> = {
-  vless_vision: "Stable TCP tunnel with REALITY TLS camouflage",
-  vless_xhttp: "HTTP/2-3 transport over REALITY for strict DPI",
-  hysteria2: "High-speed UDP/QUIC protocol for mobile networks",
+type ServerSubTab = "protocols" | "clients" | "manage";
+
+const PROTOCOL_DESCRIPTIONS: Record<string, string> = {
+  vless_vision:
+    "Stable TCP tunnel with REALITY TLS camouflage. High compatibility and reliable performance.",
+  vless_xhttp:
+    "Modern HTTP/2-3 transport over REALITY engineered for strict DPI environments.",
+  hysteria2:
+    "High-speed UDP/QUIC protocol with self-signed TLS certificate pinning for mobile networks.",
 };
 
 export function ServerWorkspace({
@@ -23,6 +28,7 @@ export function ServerWorkspace({
   onVpnStatusChanged,
   onOpenQr,
 }: ServerWorkspaceProps) {
+  const [subTab, setSubTab] = useState<ServerSubTab>("protocols");
   const [protocols, setProtocols] = useState<ProtocolItem[]>([]);
   const [clients, setClients] = useState<ClientItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,7 +47,8 @@ export function ServerWorkspace({
   const [confirmDeleteClientId, setConfirmDeleteClientId] = useState<number | null>(null);
   const [deletingClientId, setDeletingClientId] = useState<number | null>(null);
 
-  const [showServerActions, setShowServerActions] = useState(false);
+  const [restartingXray, setRestartingXray] = useState(false);
+  const [confirmServerAction, setConfirmServerAction] = useState<"local" | "wipe" | null>(null);
   const [serverActionBusy, setServerActionBusy] = useState<"local" | "wipe" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +80,7 @@ export function ServerWorkspace({
     setNotice(null);
     setConfirmRemoveProtoId(null);
     setConfirmDeleteClientId(null);
-    setShowServerActions(false);
+    setConfirmServerAction(null);
     setLinksCache({});
     setInlineQrUrl("");
     try {
@@ -99,8 +106,7 @@ export function ServerWorkspace({
     void loadWorkspace();
   }, [loadWorkspace]);
 
-  const installedProtocols = protocols.filter((p) => p.enabled);
-  const hasAnyInstalled = installedProtocols.length > 0;
+  const hasAnyInstalled = protocols.some((p) => p.enabled);
   const selectedClient = clients.find((c) => c.id === selectedClientId) ?? null;
   const activeLinksData = selectedClientId !== null ? linksCache[selectedClientId] : undefined;
   const activeLink =
@@ -119,7 +125,7 @@ export function ServerWorkspace({
       margin: 2,
       errorCorrectionLevel: "M",
       color: {
-        dark: "#020826",
+        dark: "#0b0b0d",
         light: "#ffffff",
       },
     })
@@ -248,6 +254,20 @@ export function ServerWorkspace({
     }
   };
 
+  const handleRestartXray = async () => {
+    setRestartingXray(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await desktopApi.restartXray(server.id);
+      setNotice("Xray service restarted.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to restart Xray.");
+    } finally {
+      setRestartingXray(false);
+    }
+  };
+
   const handleRemoveLocalServer = async () => {
     setServerActionBusy("local");
     setError(null);
@@ -282,406 +302,427 @@ export function ServerWorkspace({
     }
   };
 
+  const subTabs: { id: ServerSubTab; label: string }[] = [
+    { id: "protocols", label: "Protocols" },
+    { id: "clients", label: "Clients" },
+    { id: "manage", label: "Manage" },
+  ];
+
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8 }}
+      initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.22 }}
-      className="mx-auto w-full max-w-[1160px] space-y-6"
+      transition={{ duration: 0.2 }}
+      className="mx-auto w-full max-w-[920px] space-y-6"
     >
-      <div className="flex items-center justify-end">
-        <button
-          type="button"
-          onClick={() => setShowServerActions((prev) => !prev)}
-          disabled={serverActionBusy !== null}
-          className="text-xs text-[#8da8ff] transition hover:text-white disabled:opacity-50"
-        >
-          {showServerActions ? "Close" : "Remove or wipe server"}
-        </button>
+      <div className="flex items-center gap-8 border-b border-white/[0.08]">
+        {subTabs.map((tab) => {
+          const active = subTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setSubTab(tab.id);
+                setError(null);
+                setNotice(null);
+              }}
+              className={`relative pb-3 text-sm font-medium transition ${
+                active ? "text-white" : "text-zinc-500 hover:text-zinc-300"
+              }`}
+            >
+              {tab.label}
+              {active && (
+                <motion.span
+                  layoutId="server-subtab-line"
+                  transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                  className="absolute right-0 bottom-0 left-0 h-[2px] bg-white"
+                />
+              )}
+            </button>
+          );
+        })}
       </div>
 
-      <AnimatePresence>
-        {showServerActions && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#6e90ff]/24 bg-[#051042] px-5 py-4">
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-white">Remove “{server.name}”</p>
-                <p className="mt-0.5 text-xs text-[#95b0ff]">
-                  Remove locally only, or wipe Xray, configs, certificates, and the iuo SSH key from
-                  the VPS.
-                </p>
-              </div>
-              <div className="flex shrink-0 items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => void handleRemoveLocalServer()}
-                  disabled={serverActionBusy !== null}
-                  className="rounded-full border border-[#6e90ff]/35 px-4 py-2 text-xs font-medium text-white transition hover:border-white disabled:opacity-50"
-                >
-                  {serverActionBusy === "local" ? "Removing..." : "Remove from list"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleWipeServer()}
-                  disabled={serverActionBusy !== null}
-                  className="rounded-full bg-red-500 px-4 py-2 text-xs font-medium text-white transition hover:bg-red-400 disabled:opacity-50"
-                >
-                  {serverActionBusy === "wipe" ? "Wiping VPS..." : "Wipe VPS & delete"}
-                </button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {notice && (
-        <div className="rounded-xl bg-[#0e32ff]/25 px-4 py-3 text-xs text-[#dce6ff]">{notice}</div>
+        <div className="rounded-xl border border-white/10 bg-[#16161a] px-4 py-3 text-xs text-zinc-200">
+          {notice}
+        </div>
       )}
 
       {error && (
-        <div className="rounded-xl bg-red-500/20 px-4 py-3 text-xs text-red-100">{error}</div>
+        <div className="rounded-xl border border-red-500/30 bg-red-950/45 px-4 py-3 text-xs text-red-200">
+          {error}
+        </div>
       )}
 
-      {loading ? (
-        <div className="grid grid-cols-3 gap-4">
-          {[1, 2, 3].map((idx) => (
-            <div key={idx} className="h-36 animate-pulse rounded-2xl bg-[#051042]" />
-          ))}
-        </div>
-      ) : !hasAnyInstalled ? (
-        <section className="py-8">
-          <h2 className="text-2xl font-medium tracking-tight text-white">
-            Select a protocol to install
-          </h2>
-          <p className="mt-2 text-sm text-[#8da8ff]">
-            Click Install to deploy the protocol directly on this server.
-          </p>
+      {subTab === "protocols" && (
+        <div className="divide-y divide-white/[0.08]">
+          {loading ? (
+            <div className="space-y-4 py-4">
+              {[1, 2, 3].map((idx) => (
+                <div key={idx} className="h-20 animate-pulse rounded-xl bg-[#141417]" />
+              ))}
+            </div>
+          ) : (
+            protocols.map((proto) => {
+              const isBusy = busyProtoId === proto.id;
+              const isConfirming = confirmRemoveProtoId === proto.id;
 
-          <div className="mt-7 grid grid-cols-1 gap-4 lg:grid-cols-3">
-            {protocols.map((proto) => {
-              const isInstalling = busyProtoId === proto.id && busyProtoAction === "install";
               return (
                 <div
                   key={proto.id}
-                  className="flex min-h-[210px] flex-col justify-between rounded-2xl bg-[#051042] p-6"
+                  className="flex items-center justify-between gap-6 py-5"
                 >
-                  <div>
-                    <div className="flex items-baseline justify-between gap-2">
-                      <h3 className="text-base font-medium text-white">{proto.title}</h3>
-                      <span className="mono-nums text-xs text-[#7c9aff]">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-3">
+                      <h3 className="text-[15px] font-medium text-white">{proto.title}</h3>
+                      <span className="mono-nums text-xs text-zinc-500">
                         {proto.transport} :{proto.port}
                       </span>
-                    </div>
-                    <p className="mt-2.5 text-xs leading-relaxed text-[#9cb4ff]">
-                      {PROTOCOL_HINTS[proto.id] ?? ""}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={busyProtoId !== null || serverActionBusy !== null}
-                    onClick={() => void handleInstallProtocol(proto)}
-                    className="mt-6 w-full rounded-full bg-white py-2.5 text-xs font-medium text-[#020826] transition hover:bg-[#dfe8ff] active:scale-[0.99] disabled:opacity-55"
-                  >
-                    {isInstalling ? "Installing..." : "Install"}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      ) : (
-        <div className="space-y-6">
-          <section>
-            <div className="mb-3 flex items-baseline justify-between">
-              <h2 className="text-xs font-medium uppercase tracking-[0.16em] text-[#7c9aff]">
-                Protocols
-              </h2>
-              <span className="mono-nums text-xs text-[#7c9aff]">
-                {installedProtocols.length} / {protocols.length}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-3">
-              {protocols.map((proto) => {
-                const isBusy = busyProtoId === proto.id;
-                const isConfirming = confirmRemoveProtoId === proto.id;
-
-                return (
-                  <div
-                    key={proto.id}
-                    className={`flex flex-col justify-between rounded-2xl p-5 transition ${
-                      proto.enabled ? "bg-[#0d2eff] text-white" : "bg-[#051042] text-white"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <h3 className="text-sm font-medium text-white">{proto.title}</h3>
-                        <p
-                          className={`mono-nums mt-1 text-xs ${
-                            proto.enabled ? "text-white/80" : "text-[#7c9aff]"
-                          }`}
-                        >
-                          {proto.transport} :{proto.port}
-                        </p>
-                      </div>
-
                       {proto.enabled && (
-                        <span className="rounded-full bg-white/18 px-2.5 py-0.5 text-[11px] font-medium text-white">
+                        <span className="rounded-full border border-white/15 bg-white/[0.07] px-2.5 py-0.5 text-[11px] text-zinc-200">
                           Installed
                         </span>
                       )}
                     </div>
+                    <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-zinc-400">
+                      {PROTOCOL_DESCRIPTIONS[proto.id] ?? ""}
+                    </p>
+                  </div>
 
-                    <div className="mt-5">
-                      {proto.enabled ? (
-                        isConfirming ? (
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              disabled={busyProtoId !== null}
-                              onClick={() => setConfirmRemoveProtoId(null)}
-                              className="flex-1 rounded-full bg-white/15 py-2 text-xs text-white transition hover:bg-white/25"
-                            >
-                              Cancel
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyProtoId !== null}
-                              onClick={() => void handleRemoveProtocol(proto)}
-                              className="flex-1 rounded-full bg-white py-2 text-xs font-medium text-[#020826] transition hover:bg-[#dfe8ff]"
-                            >
-                              {isBusy ? "Removing..." : "Remove"}
-                            </button>
-                          </div>
-                        ) : (
+                  <div className="shrink-0">
+                    {proto.enabled ? (
+                      isConfirming ? (
+                        <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            disabled={busyProtoId !== null || serverActionBusy !== null}
-                            onClick={() => setConfirmRemoveProtoId(proto.id)}
-                            className="w-full rounded-full bg-white/14 py-2 text-xs font-medium text-white transition hover:bg-white/24 disabled:opacity-50"
+                            disabled={busyProtoId !== null}
+                            onClick={() => setConfirmRemoveProtoId(null)}
+                            className="rounded-full border border-white/12 px-3.5 py-1.5 text-xs text-zinc-300 transition hover:text-white"
                           >
-                            {isBusy && busyProtoAction === "remove"
-                              ? "Removing..."
-                              : "Remove protocol"}
+                            Cancel
                           </button>
-                        )
+                          <button
+                            type="button"
+                            disabled={busyProtoId !== null}
+                            onClick={() => void handleRemoveProtocol(proto)}
+                            className="rounded-full bg-[#dc2626] px-4 py-1.5 text-xs font-medium text-white transition hover:bg-red-500"
+                          >
+                            {isBusy ? "Removing..." : "Remove"}
+                          </button>
+                        </div>
                       ) : (
                         <button
                           type="button"
                           disabled={busyProtoId !== null || serverActionBusy !== null}
-                          onClick={() => void handleInstallProtocol(proto)}
-                          className="w-full rounded-full bg-white py-2 text-xs font-medium text-[#020826] transition hover:bg-[#dfe8ff] active:scale-[0.99] disabled:opacity-50"
+                          onClick={() => setConfirmRemoveProtoId(proto.id)}
+                          className="rounded-full border border-white/12 px-4 py-2 text-xs text-zinc-300 transition hover:border-red-500/40 hover:text-[#ff7b82] disabled:opacity-45"
                         >
-                          {isBusy && busyProtoAction === "install" ? "Installing..." : "Install"}
+                          {isBusy && busyProtoAction === "remove" ? "Removing..." : "Remove"}
+                        </button>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busyProtoId !== null || serverActionBusy !== null}
+                        onClick={() => void handleInstallProtocol(proto)}
+                        className="rounded-full bg-white px-5 py-2 text-xs font-medium text-[#0b0b0d] transition hover:bg-zinc-200 active:scale-[0.98] disabled:opacity-50"
+                      >
+                        {isBusy && busyProtoAction === "install" ? "Installing..." : "Install"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {subTab === "clients" && (
+        <div className="grid min-h-[440px] grid-cols-12 gap-5">
+          <div className="col-span-12 flex flex-col rounded-2xl border border-white/[0.08] bg-[#121215] p-4 lg:col-span-4">
+            <form onSubmit={handleCreateClient} className="mb-4 flex items-center gap-2">
+              <input
+                type="text"
+                value={newClientName}
+                onChange={(e) => setNewClientName(e.target.value)}
+                placeholder="New client"
+                maxLength={48}
+                disabled={creatingClient}
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#0b0b0d] px-3.5 py-2 text-xs text-white placeholder-zinc-600 outline-none transition focus:border-white/50"
+              />
+              <button
+                type="submit"
+                disabled={creatingClient || !newClientName.trim()}
+                className="shrink-0 rounded-full bg-white px-4 py-2 text-xs font-medium text-[#0b0b0d] transition hover:bg-zinc-200 disabled:opacity-40"
+              >
+                {creatingClient ? "..." : "Add"}
+              </button>
+            </form>
+
+            {clients.length === 0 ? (
+              <div className="flex flex-1 items-center justify-center px-4 py-10 text-center text-xs text-zinc-500">
+                Add a client to generate keys and QR codes.
+              </div>
+            ) : (
+              <div className="flex-1 space-y-1 overflow-y-auto">
+                {clients.map((client) => {
+                  const isSelected = client.id === selectedClientId;
+                  return (
+                    <button
+                      key={client.id}
+                      type="button"
+                      onClick={() => handleSelectClient(client.id)}
+                      className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm transition ${
+                        isSelected
+                          ? "bg-white text-[#0b0b0d] font-medium"
+                          : "text-zinc-300 hover:bg-white/[0.05] hover:text-white"
+                      }`}
+                    >
+                      <span className="truncate">{client.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="col-span-12 flex flex-col justify-between rounded-2xl border border-white/[0.08] bg-[#121215] p-6 lg:col-span-8">
+            {!selectedClient ? (
+              <div className="flex flex-1 items-center justify-center text-center text-xs text-zinc-500">
+                Select a client on the left or create a new one.
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] pb-4">
+                  <h3 className="truncate text-base font-medium text-white">
+                    {selectedClient.name}
+                  </h3>
+
+                  <div className="flex shrink-0 items-center gap-3">
+                    {activeLinksData && activeLinksData.links.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const allUris = activeLinksData.links.map((l) => l.uri).join("\n\n");
+                          void copyText(`all-${selectedClient.id}`, allUris);
+                        }}
+                        className="rounded-full bg-white px-4 py-1.5 text-xs font-medium text-[#0b0b0d] transition hover:bg-zinc-200"
+                      >
+                        {copiedKey === `all-${selectedClient.id}` ? "Copied" : "Copy all"}
+                      </button>
+                    )}
+
+                    {confirmDeleteClientId !== selectedClient.id ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteClientId(selectedClient.id)}
+                        className="text-xs text-zinc-400 transition hover:text-[#ff7b82]"
+                      >
+                        Delete
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteClientId(null)}
+                          disabled={deletingClientId === selectedClient.id}
+                          className="text-xs text-zinc-400"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteClient(selectedClient.id)}
+                          disabled={deletingClientId === selectedClient.id}
+                          className="rounded-full bg-[#dc2626] px-3.5 py-1 text-xs font-medium text-white"
+                        >
+                          {deletingClientId === selectedClient.id ? "..." : "Delete"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {!hasAnyInstalled ? (
+                  <div className="py-16 text-center text-xs text-zinc-500">
+                    Install a protocol first to generate keys.
+                  </div>
+                ) : loadingLinksId === selectedClient.id ? (
+                  <div className="py-16 text-center text-xs text-zinc-500">Generating keys...</div>
+                ) : !activeLinksData || activeLinksData.links.length === 0 ? (
+                  <div className="py-16 text-center text-xs text-zinc-500">
+                    No active protocols on this server.
+                  </div>
+                ) : (
+                  <div className="mt-5 grid flex-1 grid-cols-12 gap-5">
+                    <div className="col-span-12 space-y-2.5 md:col-span-7">
+                      {activeLinksData.links.map((link) => {
+                        const isSelectedLink = activeLink?.protocol === link.protocol;
+                        const copyId = `${selectedClient.id}-${link.protocol}`;
+                        return (
+                          <div
+                            key={link.protocol}
+                            onClick={() => setSelectedProtoKey(link.protocol)}
+                            className={`cursor-pointer rounded-xl border p-4 transition ${
+                              isSelectedLink
+                                ? "border-white/30 bg-white/[0.06]"
+                                : "border-white/[0.07] bg-[#0b0b0d] hover:border-white/15"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-medium text-white">{link.title}</span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void copyText(copyId, link.uri);
+                                }}
+                                className="rounded-full bg-white/10 px-3 py-1 text-[11px] text-white transition hover:bg-white/20"
+                              >
+                                {copiedKey === copyId ? "Copied" : "Copy"}
+                              </button>
+                            </div>
+                            <p className="mono-nums mt-2 truncate text-[11px] text-zinc-500">
+                              {link.uri}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="col-span-12 flex flex-col items-center justify-between rounded-2xl border border-white/[0.07] bg-[#0b0b0d] p-5 md:col-span-5">
+                      <p className="truncate text-xs font-medium text-zinc-300">
+                        {activeLink?.title}
+                      </p>
+
+                      <div className="my-4 flex aspect-square w-full max-w-[205px] items-center justify-center overflow-hidden rounded-xl bg-white p-2.5">
+                        {inlineQrUrl ? (
+                          <img
+                            src={inlineQrUrl}
+                            alt={activeLink?.label ?? "QR"}
+                            className="h-full w-full object-contain"
+                          />
+                        ) : (
+                          <span className="text-xs text-zinc-500">...</span>
+                        )}
+                      </div>
+
+                      {activeLink && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenQr(activeLink)}
+                          className="text-xs text-zinc-400 transition hover:text-white"
+                        >
+                          Fullscreen
                         </button>
                       )}
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          </section>
-
-          <section>
-            <div className="mb-3 flex items-baseline justify-between">
-              <h2 className="text-xs font-medium uppercase tracking-[0.16em] text-[#7c9aff]">
-                Clients & Keys
-              </h2>
-              <span className="mono-nums text-xs text-[#7c9aff]">{clients.length}</span>
-            </div>
-
-            <div className="grid min-h-[420px] grid-cols-12 gap-4">
-              <div className="col-span-12 flex flex-col rounded-2xl bg-[#051042] p-4 lg:col-span-4">
-                <form onSubmit={handleCreateClient} className="mb-4 flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={newClientName}
-                    onChange={(e) => setNewClientName(e.target.value)}
-                    placeholder="New client"
-                    maxLength={48}
-                    disabled={creatingClient}
-                    className="min-w-0 flex-1 rounded-xl border border-[#6e90ff]/24 bg-[#020826] px-3.5 py-2 text-xs text-white placeholder-[#5e78c4] outline-none transition focus:border-white"
-                  />
-                  <button
-                    type="submit"
-                    disabled={creatingClient || !newClientName.trim()}
-                    className="shrink-0 rounded-full bg-white px-4 py-2 text-xs font-medium text-[#020826] transition hover:bg-[#dfe8ff] disabled:opacity-45"
-                  >
-                    {creatingClient ? "..." : "Add"}
-                  </button>
-                </form>
-
-                {clients.length === 0 ? (
-                  <div className="flex flex-1 items-center justify-center px-4 py-10 text-center text-xs text-[#7c9aff]">
-                    Add a client to generate keys and QR codes.
-                  </div>
-                ) : (
-                  <div className="flex-1 space-y-1.5 overflow-y-auto">
-                    {clients.map((client) => {
-                      const isSelected = client.id === selectedClientId;
-                      return (
-                        <button
-                          key={client.id}
-                          type="button"
-                          onClick={() => handleSelectClient(client.id)}
-                          className={`flex w-full items-center justify-between rounded-xl px-4 py-3 text-left text-sm transition ${
-                            isSelected
-                              ? "bg-[#0d2eff] font-medium text-white"
-                              : "bg-[#030b31] text-[#b8cbff] hover:bg-[#081960] hover:text-white"
-                          }`}
-                        >
-                          <span className="truncate">{client.name}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
                 )}
-              </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
-              <div className="col-span-12 flex flex-col justify-between rounded-2xl bg-[#051042] p-6 lg:col-span-8">
-                {!selectedClient ? (
-                  <div className="flex flex-1 items-center justify-center text-center text-xs text-[#7c9aff]">
-                    Select a client on the left or add a new one.
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex items-center justify-between gap-3 border-b border-[#6e90ff]/16 pb-4">
-                      <h3 className="truncate text-lg font-medium text-white">
-                        {selectedClient.name}
-                      </h3>
-
-                      <div className="flex shrink-0 items-center gap-3">
-                        {activeLinksData && activeLinksData.links.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const allUris = activeLinksData.links.map((l) => l.uri).join("\n\n");
-                              void copyText(`all-${selectedClient.id}`, allUris);
-                            }}
-                            className="rounded-full bg-white px-4 py-2 text-xs font-medium text-[#020826] transition hover:bg-[#dfe8ff]"
-                          >
-                            {copiedKey === `all-${selectedClient.id}` ? "Copied" : "Copy all"}
-                          </button>
-                        )}
-
-                        {confirmDeleteClientId !== selectedClient.id ? (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteClientId(selectedClient.id)}
-                            className="text-xs text-[#8da8ff] transition hover:text-red-300"
-                          >
-                            Delete
-                          </button>
-                        ) : (
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteClientId(null)}
-                              disabled={deletingClientId === selectedClient.id}
-                              className="text-xs text-[#8da8ff]"
-                            >
-                              Cancel
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteClient(selectedClient.id)}
-                              disabled={deletingClientId === selectedClient.id}
-                              className="rounded-full bg-red-500 px-3.5 py-1.5 text-xs font-medium text-white"
-                            >
-                              {deletingClientId === selectedClient.id ? "..." : "Delete"}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {loadingLinksId === selectedClient.id ? (
-                      <div className="py-16 text-center text-xs text-[#8da8ff]">
-                        Generating keys...
-                      </div>
-                    ) : !activeLinksData || activeLinksData.links.length === 0 ? (
-                      <div className="py-16 text-center text-xs text-[#8da8ff]">
-                        No active protocols on this server.
-                      </div>
-                    ) : (
-                      <div className="mt-5 grid flex-1 grid-cols-12 gap-5">
-                        <div className="col-span-12 space-y-2.5 md:col-span-7">
-                          {activeLinksData.links.map((link) => {
-                            const isSelectedLink = activeLink?.protocol === link.protocol;
-                            const copyId = `${selectedClient.id}-${link.protocol}`;
-                            return (
-                              <div
-                                key={link.protocol}
-                                onClick={() => setSelectedProtoKey(link.protocol)}
-                                className={`cursor-pointer rounded-xl p-4 transition ${
-                                  isSelectedLink
-                                    ? "bg-[#0d2eff]/30 ring-1 ring-[#4f7bff]"
-                                    : "bg-[#020826] hover:bg-[#030d38]"
-                                }`}
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-xs font-medium text-white">
-                                    {link.title}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      void copyText(copyId, link.uri);
-                                    }}
-                                    className="rounded-full bg-white/12 px-3 py-1 text-[11px] text-white transition hover:bg-white/24"
-                                  >
-                                    {copiedKey === copyId ? "Copied" : "Copy"}
-                                  </button>
-                                </div>
-                                <p className="mono-nums mt-2 truncate text-[11px] text-[#8da8ff]">
-                                  {link.uri}
-                                </p>
-                              </div>
-                            );
-                          })}
-                        </div>
-
-                        <div className="col-span-12 flex flex-col items-center justify-between rounded-2xl bg-[#020826] p-5 md:col-span-5">
-                          <p className="truncate text-xs font-medium text-[#b8cbff]">
-                            {activeLink?.title}
-                          </p>
-
-                          <div className="my-4 flex aspect-square w-full max-w-[205px] items-center justify-center overflow-hidden rounded-xl bg-white p-2.5">
-                            {inlineQrUrl ? (
-                              <img
-                                src={inlineQrUrl}
-                                alt={activeLink?.label ?? "QR"}
-                                className="h-full w-full object-contain"
-                              />
-                            ) : (
-                              <span className="text-xs text-[#020826]">...</span>
-                            )}
-                          </div>
-
-                          {activeLink && (
-                            <button
-                              type="button"
-                              onClick={() => onOpenQr(activeLink)}
-                              className="text-xs text-[#8da8ff] transition hover:text-white"
-                            >
-                              Fullscreen
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
+      {subTab === "manage" && (
+        <div className="divide-y divide-white/[0.08]">
+          <div className="flex items-center justify-between gap-6 py-5">
+            <div>
+              <p className="text-sm font-medium text-white">Restart Xray service</p>
+              <p className="mt-1 text-xs text-zinc-500">
+                Validate config and restart Xray-core on the remote server.
+              </p>
             </div>
-          </section>
+            <button
+              type="button"
+              disabled={restartingXray || serverActionBusy !== null}
+              onClick={() => void handleRestartXray()}
+              className="shrink-0 rounded-full border border-white/14 px-4 py-2 text-xs text-white transition hover:bg-white/[0.08] disabled:opacity-45"
+            >
+              {restartingXray ? "Restarting..." : "Restart"}
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-6 py-5">
+            <div>
+              <p className="text-sm font-medium text-[#e87074]">Remove server from app</p>
+              <p className="mt-1 text-xs text-zinc-500">
+                Delete this entry locally without touching files or protocols on the VPS.
+              </p>
+            </div>
+            {confirmServerAction === "local" ? (
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  disabled={serverActionBusy !== null}
+                  onClick={() => setConfirmServerAction(null)}
+                  className="rounded-full border border-white/12 px-3.5 py-1.5 text-xs text-zinc-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={serverActionBusy !== null}
+                  onClick={() => void handleRemoveLocalServer()}
+                  className="rounded-full bg-[#dc2626] px-4 py-1.5 text-xs font-medium text-white"
+                >
+                  {serverActionBusy === "local" ? "Removing..." : "Confirm"}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={serverActionBusy !== null}
+                onClick={() => setConfirmServerAction("local")}
+                className="shrink-0 text-xs font-medium text-[#e87074] transition hover:text-[#ff8f93]"
+              >
+                Remove
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-6 py-5">
+            <div>
+              <p className="text-sm font-medium text-[#e87074]">Wipe server from iuo</p>
+              <p className="mt-1 text-xs text-zinc-500">
+                Uninstall Xray-core, remove configs, certificates, and iuo’s SSH key from the VPS,
+                then remove from app.
+              </p>
+            </div>
+            {confirmServerAction === "wipe" ? (
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  disabled={serverActionBusy !== null}
+                  onClick={() => setConfirmServerAction(null)}
+                  className="rounded-full border border-white/12 px-3.5 py-1.5 text-xs text-zinc-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={serverActionBusy !== null}
+                  onClick={() => void handleWipeServer()}
+                  className="rounded-full bg-[#dc2626] px-4 py-1.5 text-xs font-medium text-white"
+                >
+                  {serverActionBusy === "wipe" ? "Wiping..." : "Wipe VPS"}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={serverActionBusy !== null}
+                onClick={() => setConfirmServerAction("wipe")}
+                className="shrink-0 text-xs font-medium text-[#e87074] transition hover:text-[#ff8f93]"
+              >
+                Wipe
+              </button>
+            )}
+          </div>
         </div>
       )}
     </motion.div>

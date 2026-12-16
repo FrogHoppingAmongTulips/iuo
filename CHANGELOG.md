@@ -2,6 +2,17 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [1.4.0] — 2026-12-16
+### Fixed
+- Replaced removed `"allowInsecure": true` in Hysteria 2 client TLS config with `"pinnedPeerCertSha256"` and `"verifyPeerCertByName"` for `Xray-core v26.11.9` compatibility.
+- Added tunnel health verification (`tunnel_healthy`) and fixed sub-millisecond ping clamping (`>= 1 ms`).
+- Removed native up/down spinner arrows from the `Port` input and stripped raw `root@ip:port` clutter from the workspace header.
+
+### Changed
+- Restored a matte dark obsidian palette (`#0B0B0D` / `#141417`) inspired by Amnezia minimalism across login, `VPN`, and `Servers`.
+- Replaced pixel dithering on login with a pure dark canvas and added `AuraWaveCanvas` on `VPN` — an organic flowing wave when connected (Yandex Music style) and a pulsing blood-crimson wave on connection error or unhealthy tunnel.
+- Organized `Servers` into clean flat divided sub-tabs: `Protocols`, `Clients`, and `Manage`.
+
 ## [1.3.0] — 2026-12-16
 ### Added
 - Built-in 1-click desktop VPN client (`VpnView`, `core/vpn.rs`, `infra/sysproxy.rs`): automatic download of local `Xray-core`, System Proxy activation for macOS/Windows/Linux, automatic proxy cleanup on disconnect and app exit, live external IP lookup, real latency ping (`ms`), protocol switching (`VLESS REALITY Vision`, `VLESS REALITY XHTTP`, `Hysteria 2`), and `Global` / `Direct` routing modes.
