@@ -63,3 +63,39 @@ pub async fn toggle_server_protocol(
         .collect();
     Ok(ToggleProtocolResponse { enabled, protocols })
 }
+
+#[tauri::command]
+pub async fn install_server_protocol(
+    core: State<'_, AppCore>,
+    server_id: i64,
+    kind: String,
+) -> Result<Vec<ProtocolDto>, AppError> {
+    let parsed =
+        ProtocolKind::parse(&kind).ok_or_else(|| AppError::from("неизвестный протокол"))?;
+    core.install_protocol(server_id, parsed).await?;
+    let protocols = core
+        .list_server_protocols(server_id)
+        .await?
+        .into_iter()
+        .map(ProtocolDto::from)
+        .collect();
+    Ok(protocols)
+}
+
+#[tauri::command]
+pub async fn remove_server_protocol(
+    core: State<'_, AppCore>,
+    server_id: i64,
+    kind: String,
+) -> Result<Vec<ProtocolDto>, AppError> {
+    let parsed =
+        ProtocolKind::parse(&kind).ok_or_else(|| AppError::from("неизвестный протокол"))?;
+    core.remove_protocol(server_id, parsed).await?;
+    let protocols = core
+        .list_server_protocols(server_id)
+        .await?
+        .into_iter()
+        .map(ProtocolDto::from)
+        .collect();
+    Ok(protocols)
+}

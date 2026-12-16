@@ -11,6 +11,7 @@ use crate::core::xray::{
     ActiveProtocolConfig, DEFAULT_HY2_SNI, DEFAULT_REALITY_SNI, HY2_CERT_PATH, HY2_KEY_PATH,
     ProtocolKind, ProtocolSettings, XrayError, apply_xray_config, build_xray_config_json,
     ensure_xray_installed, generate_random_hex, generate_reality_keypair, generate_self_signed_tls,
+    remove_hysteria_certs, set_tls_key_permissions, uninstall_xray_completely,
 };
 use crate::infra::crypto::{Crypto, CryptoError};
 use crate::infra::db::{
@@ -149,6 +150,21 @@ impl AppCore {
         Ok(self.db.delete_server(server_id).await?)
     }
 
+    pub async fn wipe_and_delete_server(&self, server_id: i64) -> Result<(), CoreError> {
+        let server = self.get_server(server_id).await?;
+        let session = self.connect_server(&server).await?;
+        let wipe_res = uninstall_xray_completely(&session).await;
+        if let Err(err) = wipe_res {
+            let _ = session.close().await;
+            return Err(err.into());
+        }
+        let key_res = session.remove_public_key(&server.public_key).await;
+        let _ = session.close().await;
+        key_res?;
+        self.db.delete_server(server_id).await?;
+        Ok(())
+    }
+
     pub async fn get_ui_state(&self) -> Result<Option<UiStateRecord>, CoreError> {
         Ok(self.db.get_ui_state().await?)
     }
@@ -238,70 +254,103 @@ impl AppCore {
         server_id: i64,
         kind: ProtocolKind,
     ) -> Result<bool, CoreError> {
-        let server = self.get_server(server_id).await?;
         let existing = self.db.get_protocol(server_id, kind.as_str()).await?;
         let enable_now = existing.as_ref().map(|r| r.enabled == 0).unwrap_or(true);
+        if enable_now {
+            self.install_protocol(server_id, kind).await?;
+            Ok(true)
+        } else {
+            self.remove_protocol(server_id, kind).await?;
+            Ok(false)
+        }
+    }
 
+    pub async fn install_protocol(
+        &self,
+        server_id: i64,
+        kind: ProtocolKind,
+    ) -> Result<u16, CoreError> {
+        let server = self.get_server(server_id).await?;
+        let existing = self.db.get_protocol(server_id, kind.as_str()).await?;
+        let existing_records = self.db.list_protocols(server_id).await?;
         let session = self.connect_server(&server).await?;
 
-        let (port, encrypted_settings) = if enable_now {
-            ensure_xray_installed(&session, kind == ProtocolKind::Hysteria2).await?;
-            let port = existing
-                .as_ref()
-                .map(|r| r.port as u16)
-                .unwrap_or_else(|| kind.default_port());
-
-            let listening = list_listening_ports(&session).await?;
-            for conflict in find_port_conflicts(&listening, port, kind.transport_proto()) {
-                if conflict.process != "xray" {
-                    let _ = session.close().await;
-                    return Err(CoreError::PortInUse {
-                        port,
-                        proto: kind.transport_proto().to_string(),
-                        process: conflict.process.clone(),
-                    });
-                }
+        ensure_xray_installed(&session, kind == ProtocolKind::Hysteria2).await?;
+        let listening = list_listening_ports(&session).await?;
+        let preferred = existing.as_ref().map(|r| r.port as u16);
+        let port = match select_available_port(kind, preferred, &listening, &existing_records) {
+            Ok(port) => port,
+            Err(err) => {
+                let _ = session.close().await;
+                return Err(err);
             }
-
-            let settings = match existing.as_ref() {
-                Some(rec) => self.decrypt_protocol_settings(rec)?,
-                None => self.provision_protocol_settings(&session, kind).await?,
-            };
-            let json_settings = serde_json::to_string(&settings).map_err(XrayError::from)?;
-            (port, self.crypto.encrypt(&json_settings)?)
-        } else {
-            let rec = existing.ok_or_else(|| CoreError::Validation("протокол не найден".into()))?;
-            (rec.port as u16, rec.encrypted_settings)
         };
 
-        let mut desired_records = self.db.list_protocols(server_id).await?;
+        let settings = match existing.as_ref() {
+            Some(rec) => {
+                let decoded = self.decrypt_protocol_settings(rec)?;
+                if kind == ProtocolKind::Hysteria2 {
+                    let _ = set_tls_key_permissions(&session).await;
+                }
+                decoded
+            }
+            None => self.provision_protocol_settings(&session, kind).await?,
+        };
+        let json_settings = serde_json::to_string(&settings).map_err(XrayError::from)?;
+        let encrypted_settings = self.crypto.encrypt(&json_settings)?;
+
+        let mut desired_records = existing_records;
         desired_records.retain(|r| r.protocol != kind.as_str());
-        if enable_now {
-            desired_records.push(ServerProtocolRecord {
-                protocol: kind.as_str().to_string(),
-                enabled: 1,
-                port: i64::from(port),
-                encrypted_settings: encrypted_settings.clone(),
-            });
-        }
+        desired_records.push(ServerProtocolRecord {
+            protocol: kind.as_str().to_string(),
+            enabled: 1,
+            port: i64::from(port),
+            encrypted_settings: encrypted_settings.clone(),
+        });
 
         let active_configs = self.build_active_configs(&desired_records)?;
         let clients = self.db.list_clients(server_id).await?;
         let config_json = build_xray_config_json(&active_configs, &clients)?;
-        apply_xray_config(&session, &config_json, !active_configs.is_empty()).await?;
+        let apply_res = apply_xray_config(&session, &config_json, true).await;
         let _ = session.close().await;
+        apply_res?;
 
         self.db
             .upsert_protocol(UpsertProtocol {
                 server_id,
                 protocol: kind.as_str().to_string(),
-                enabled: enable_now,
+                enabled: true,
                 port: i64::from(port),
                 encrypted_settings,
             })
             .await?;
 
-        Ok(enable_now)
+        Ok(port)
+    }
+
+    pub async fn remove_protocol(
+        &self,
+        server_id: i64,
+        kind: ProtocolKind,
+    ) -> Result<(), CoreError> {
+        let server = self.get_server(server_id).await?;
+        let mut desired_records = self.db.list_protocols(server_id).await?;
+        desired_records.retain(|r| r.protocol != kind.as_str());
+
+        let active_configs = self.build_active_configs(&desired_records)?;
+        let clients = self.db.list_clients(server_id).await?;
+        let config_json = build_xray_config_json(&active_configs, &clients)?;
+
+        let session = self.connect_server(&server).await?;
+        let apply_res = apply_xray_config(&session, &config_json, !active_configs.is_empty()).await;
+        if apply_res.is_ok() && kind == ProtocolKind::Hysteria2 {
+            let _ = remove_hysteria_certs(&session).await;
+        }
+        let _ = session.close().await;
+        apply_res?;
+
+        self.db.delete_protocol(server_id, kind.as_str()).await?;
+        Ok(())
     }
 
     pub async fn create_client(
@@ -435,6 +484,7 @@ impl AppCore {
                 executor
                     .write_file_atomic(HY2_KEY_PATH, tls.key_pem.as_bytes(), "600")
                     .await?;
+                set_tls_key_permissions(executor).await?;
                 Ok(ProtocolSettings::Hysteria2 {
                     sni: DEFAULT_HY2_SNI.to_string(),
                     cert_path: HY2_CERT_PATH.to_string(),
@@ -474,5 +524,88 @@ impl AppCore {
         let plaintext = self.crypto.decrypt(&rec.encrypted_settings)?;
         let settings = serde_json::from_str(&plaintext).map_err(XrayError::from)?;
         Ok(settings)
+    }
+}
+
+pub fn select_available_port(
+    kind: ProtocolKind,
+    preferred: Option<u16>,
+    listening: &[ListeningPort],
+    existing_records: &[ServerProtocolRecord],
+) -> Result<u16, CoreError> {
+    let mut candidates = Vec::new();
+    if let Some(port) = preferred {
+        candidates.push(port);
+    }
+    for &port in kind.candidate_ports() {
+        if !candidates.contains(&port) {
+            candidates.push(port);
+        }
+    }
+
+    let proto = kind.transport_proto();
+    let mut last_conflict: Option<(u16, String)> = None;
+
+    for port in candidates {
+        let used_by_other_protocol = existing_records.iter().any(|rec| {
+            rec.enabled != 0
+                && rec.protocol != kind.as_str()
+                && rec.port as u16 == port
+                && ProtocolKind::parse(&rec.protocol)
+                    .map(|other| other.transport_proto() == proto)
+                    .unwrap_or(false)
+        });
+        if used_by_other_protocol {
+            continue;
+        }
+
+        let external_conflict = find_port_conflicts(listening, port, proto)
+            .into_iter()
+            .find(|c| c.process != "xray");
+        if let Some(conflict) = external_conflict {
+            if last_conflict.is_none() {
+                last_conflict = Some((port, conflict.process.clone()));
+            }
+            continue;
+        }
+
+        return Ok(port);
+    }
+
+    let (port, process) = last_conflict.unwrap_or((kind.default_port(), "unknown".to_string()));
+    Err(CoreError::PortInUse {
+        port,
+        proto: proto.to_string(),
+        process,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selects_fallback_udp_port_when_443_occupied_by_external_hysteria() {
+        let listening = vec![ListeningPort {
+            protocol: "udp".into(),
+            address: "*".into(),
+            port: 443,
+            process: "hysteria".into(),
+        }];
+        let chosen = select_available_port(ProtocolKind::Hysteria2, None, &listening, &[]).unwrap();
+        assert_eq!(chosen, 8443);
+    }
+
+    #[test]
+    fn keeps_default_tcp_443_when_only_udp_443_is_occupied() {
+        let listening = vec![ListeningPort {
+            protocol: "udp".into(),
+            address: "*".into(),
+            port: 443,
+            process: "hysteria".into(),
+        }];
+        let chosen =
+            select_available_port(ProtocolKind::VlessVision, None, &listening, &[]).unwrap();
+        assert_eq!(chosen, 443);
     }
 }

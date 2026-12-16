@@ -22,6 +22,7 @@ pub struct ServerRecord {
     pub port: i64,
     pub username: String,
     pub encrypted_private_key: String,
+    pub public_key: String,
     pub host_fingerprint: Option<String>,
 }
 
@@ -111,7 +112,7 @@ impl Database {
 
     pub async fn list_servers(&self) -> Result<Vec<ServerRecord>, DbError> {
         let rows = sqlx::query_as::<_, ServerRecord>(
-            "SELECT id, name, host, port, username, encrypted_private_key, host_fingerprint
+            "SELECT id, name, host, port, username, encrypted_private_key, public_key, host_fingerprint
              FROM servers
              ORDER BY id ASC",
         )
@@ -122,7 +123,7 @@ impl Database {
 
     pub async fn get_server(&self, id: i64) -> Result<Option<ServerRecord>, DbError> {
         let row = sqlx::query_as::<_, ServerRecord>(
-            "SELECT id, name, host, port, username, encrypted_private_key, host_fingerprint
+            "SELECT id, name, host, port, username, encrypted_private_key, public_key, host_fingerprint
              FROM servers
              WHERE id = ?1",
         )
@@ -214,6 +215,16 @@ impl Database {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows)
+    }
+
+    pub async fn delete_protocol(&self, server_id: i64, protocol: &str) -> Result<bool, DbError> {
+        let res =
+            sqlx::query("DELETE FROM server_protocols WHERE server_id = ?1 AND protocol = ?2")
+                .bind(server_id)
+                .bind(protocol)
+                .execute(&self.pool)
+                .await?;
+        Ok(res.rows_affected() > 0)
     }
 
     pub async fn create_client(
@@ -401,5 +412,38 @@ mod tests {
             .unwrap();
         assert!(db.delete_client(client.id).await.unwrap());
         assert!(!db.delete_client(client.id).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn deletes_single_protocol() {
+        let db = test_db().await;
+        let server = db
+            .create_server(NewServer {
+                name: "FI-1".into(),
+                host: "198.51.100.30".into(),
+                port: 22,
+                username: "root".into(),
+                encrypted_private_key: "enc-key".into(),
+                public_key: "ssh-ed25519 AAAA test".into(),
+                host_fingerprint: None,
+            })
+            .await
+            .unwrap();
+        db.upsert_protocol(UpsertProtocol {
+            server_id: server.id,
+            protocol: "hysteria2".into(),
+            enabled: true,
+            port: 8443,
+            encrypted_settings: "enc".into(),
+        })
+        .await
+        .unwrap();
+        assert!(db.delete_protocol(server.id, "hysteria2").await.unwrap());
+        assert!(
+            db.get_protocol(server.id, "hysteria2")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 }

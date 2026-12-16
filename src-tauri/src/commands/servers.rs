@@ -118,3 +118,10 @@ pub async fn delete_server(core: State<'_, AppCore>, server_id: i64) -> Result<(
     let _ = core.set_ui_state(None, "dashboard").await;
     Ok(())
 }
+
+#[tauri::command]
+pub async fn wipe_server(core: State<'_, AppCore>, server_id: i64) -> Result<(), AppError> {
+    core.wipe_and_delete_server(server_id).await?;
+    let _ = core.set_ui_state(None, "dashboard").await;
+    Ok(())
+}

@@ -11,7 +11,7 @@ use std::time::Duration;
 use thiserror::Error;
 
 pub const XRAY_BIN_PATH: &str = "/usr/local/bin/xray";
-pub const XRAY_NEXT_CONFIG_PATH: &str = "/usr/local/etc/xray/config.json.next";
+pub const XRAY_NEXT_CONFIG_PATH: &str = "/usr/local/etc/xray/config.next.json";
 pub const HY2_CERT_PATH: &str = "/usr/local/etc/xray/certs/hy2.crt";
 pub const HY2_KEY_PATH: &str = "/usr/local/etc/xray/certs/hy2.key";
 pub const DEFAULT_REALITY_SNI: &str = "www.microsoft.com";
@@ -80,6 +80,14 @@ impl ProtocolKind {
             Self::VlessVision => 443,
             Self::VlessXhttp => 8443,
             Self::Hysteria2 => 443,
+        }
+    }
+
+    pub fn candidate_ports(self) -> &'static [u16] {
+        match self {
+            Self::VlessVision => &[443, 2053, 2083, 2087],
+            Self::VlessXhttp => &[8443, 2096, 2087, 2053],
+            Self::Hysteria2 => &[443, 8443, 2053, 2083, 2096],
         }
     }
 
@@ -425,9 +433,10 @@ pub async fn apply_xray_config<E: RemoteExecutor>(
     has_active_protocols: bool,
 ) -> Result<(), XrayError> {
     if !has_active_protocols {
-        let stop_out = executor
-            .exec("systemctl stop xray 2>/dev/null || true")
-            .await?;
+        let stop_cmd = format!(
+            "systemctl stop xray 2>/dev/null || true; rm -f {XRAY_CONFIG_PATH} {XRAY_NEXT_CONFIG_PATH}"
+        );
+        let stop_out = executor.exec(&stop_cmd).await?;
         if !stop_out.success() {
             return Err(XrayError::ApplyFailed(stop_out.stderr.trim().to_string()));
         }
@@ -438,9 +447,12 @@ pub async fn apply_xray_config<E: RemoteExecutor>(
         .write_file_atomic(XRAY_NEXT_CONFIG_PATH, config_json.as_bytes(), "644")
         .await?;
 
-    let test_cmd = format!("{XRAY_BIN_PATH} run -test -config {XRAY_NEXT_CONFIG_PATH}");
+    let test_cmd = build_test_config_command();
     let test_out = executor.exec(&test_cmd).await?;
     if !test_out.success() {
+        let _ = executor
+            .exec(&format!("rm -f {XRAY_NEXT_CONFIG_PATH}"))
+            .await;
         let details = if test_out.stderr.trim().is_empty() {
             test_out.stdout.trim()
         } else {
@@ -462,6 +474,44 @@ pub async fn apply_xray_config<E: RemoteExecutor>(
         return Err(XrayError::ApplyFailed(details.to_string()));
     }
 
+    Ok(())
+}
+
+pub fn build_test_config_command() -> String {
+    format!("{XRAY_BIN_PATH} run -test -format json -config {XRAY_NEXT_CONFIG_PATH}")
+}
+
+pub async fn set_tls_key_permissions<E: RemoteExecutor>(executor: &E) -> Result<(), XrayError> {
+    let cmd = format!(
+        "set -e; XRAY_USER=$(systemctl show -p User --value xray 2>/dev/null | tr -d '[:space:]' || true); if [ -n \"$XRAY_USER\" ] && id \"$XRAY_USER\" >/dev/null 2>&1; then chown \"$XRAY_USER\" {HY2_CERT_PATH} {HY2_KEY_PATH}; chmod 600 {HY2_KEY_PATH}; else chmod 644 {HY2_KEY_PATH}; fi; chmod 644 {HY2_CERT_PATH}"
+    );
+    let out = executor.exec(&cmd).await?;
+    if !out.success() {
+        return Err(XrayError::CertFailed(out.stderr.trim().to_string()));
+    }
+    Ok(())
+}
+
+pub async fn remove_hysteria_certs<E: RemoteExecutor>(executor: &E) -> Result<(), XrayError> {
+    let cmd = format!("rm -f {HY2_CERT_PATH} {HY2_KEY_PATH}");
+    let out = executor.exec(&cmd).await?;
+    if !out.success() {
+        return Err(XrayError::ApplyFailed(out.stderr.trim().to_string()));
+    }
+    Ok(())
+}
+
+pub async fn uninstall_xray_completely<E: RemoteExecutor>(executor: &E) -> Result<(), XrayError> {
+    let cmd = "set -e; systemctl stop xray 2>/dev/null || true; systemctl disable xray 2>/dev/null || true; rm -rf /usr/local/bin/xray /usr/local/etc/xray /usr/local/share/xray /var/log/xray /etc/systemd/system/xray.service /etc/systemd/system/xray@.service /etc/systemd/system/xray.service.d; systemctl daemon-reload 2>/dev/null || true";
+    let out = executor.exec(cmd).await?;
+    if !out.success() {
+        let details = if out.stderr.trim().is_empty() {
+            out.stdout.trim()
+        } else {
+            out.stderr.trim()
+        };
+        return Err(XrayError::ApplyFailed(details.to_string()));
+    }
     Ok(())
 }
 
@@ -577,5 +627,13 @@ mod tests {
         );
         assert_eq!(inbounds[1]["settings"]["clients"][0]["flow"], "");
         assert_eq!(inbounds[2]["protocol"], "hysteria");
+    }
+
+    #[test]
+    fn staged_config_uses_json_extension_and_explicit_format() {
+        assert!(XRAY_NEXT_CONFIG_PATH.ends_with(".json"));
+        let cmd = build_test_config_command();
+        assert!(cmd.contains("-format json"));
+        assert!(cmd.contains(XRAY_NEXT_CONFIG_PATH));
     }
 }

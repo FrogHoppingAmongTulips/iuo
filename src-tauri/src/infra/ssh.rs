@@ -193,6 +193,22 @@ impl SshSession {
         Ok(())
     }
 
+    pub async fn remove_public_key(&self, public_key_openssh: &str) -> Result<(), SshError> {
+        let trimmed = public_key_openssh.trim();
+        if trimmed.is_empty() {
+            return Ok(());
+        }
+        let script = build_remove_key_script(trimmed);
+        let output = self.exec(&script).await?;
+        if !output.success() {
+            return Err(SshError::Command(format!(
+                "не удалось удалить SSH-ключ: {}",
+                output.stderr.trim()
+            )));
+        }
+        Ok(())
+    }
+
     pub async fn close(&self) -> Result<(), SshError> {
         self.handle
             .disconnect(Disconnect::ByApplication, "", "en")
@@ -305,6 +321,13 @@ pub fn build_install_key_script(public_key_openssh: &str) -> String {
     )
 }
 
+pub fn build_remove_key_script(public_key_openssh: &str) -> String {
+    let encoded = STANDARD.encode(public_key_openssh.trim());
+    format!(
+        "set -e; [ -f ~/.ssh/authorized_keys ] || exit 0; umask 077; KEY=$(printf '%s' {encoded} | base64 -d); TMP=$(mktemp ~/.ssh/.ak.XXXXXX); grep -vxF \"$KEY\" ~/.ssh/authorized_keys > \"$TMP\" || true; chmod 600 \"$TMP\"; mv -f \"$TMP\" ~/.ssh/authorized_keys"
+    )
+}
+
 pub fn build_atomic_write_script(remote_path: &str, content: &[u8], mode: &str) -> String {
     let encoded = STANDARD.encode(content);
     let quoted_path = shell_quote(remote_path);
@@ -333,6 +356,14 @@ mod tests {
         assert!(script.contains("chmod 700 ~/.ssh"));
         assert!(script.contains("chmod 600 ~/.ssh/authorized_keys"));
         assert!(script.contains("grep -qxF"));
+        assert!(script.contains(&STANDARD.encode("ssh-ed25519 AAAA test@iuo")));
+    }
+
+    #[test]
+    fn builds_safe_key_remove_script() {
+        let script = build_remove_key_script("ssh-ed25519 AAAA test@iuo\n");
+        assert!(script.contains("grep -vxF"));
+        assert!(script.contains("chmod 600"));
         assert!(script.contains(&STANDARD.encode("ssh-ed25519 AAAA test@iuo")));
     }
 
