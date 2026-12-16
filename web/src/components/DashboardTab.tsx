@@ -106,9 +106,7 @@ export function DashboardTab({ server, onServerDeleted }: DashboardTabProps) {
         <div className="absolute inset-0 flex flex-col justify-between p-4">
           <div className="flex items-start justify-between">
             <div>
-              <p className="mono-nums text-[11px] text-zinc-300/90">
-                {server.username}@{server.host}:{server.port}
-              </p>
+              <p className="mono-nums text-[11px] text-zinc-300/90">{server.host}</p>
               <h2 className="mt-0.5 text-xl font-medium tracking-tight text-white">
                 {summary?.hostname ?? server.name}
               </h2>

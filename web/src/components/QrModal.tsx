@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, Copy, X } from "lucide-react";
-import { useState } from "react";
+import QRCode from "qrcode";
+import { useEffect, useState } from "react";
 import { hapticImpact, hapticNotify } from "../telegram";
 import type { ClientLinkItem } from "../types";
 
@@ -11,6 +12,38 @@ interface QrModalProps {
 
 export function QrModal({ link, onClose }: QrModalProps) {
   const [copied, setCopied] = useState(false);
+  const [qrUrl, setQrUrl] = useState<string>("");
+
+  useEffect(() => {
+    if (!link) {
+      setQrUrl("");
+      return;
+    }
+    let cancelled = false;
+    QRCode.toDataURL(link.uri, {
+      width: 640,
+      margin: 2,
+      errorCorrectionLevel: "M",
+      color: {
+        dark: "#000000",
+        light: "#ffffff",
+      },
+    })
+      .then((url) => {
+        if (!cancelled) {
+          setQrUrl(url);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setQrUrl("");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [link]);
 
   const handleCopy = async () => {
     if (!link) {
@@ -68,12 +101,16 @@ export function QrModal({ link, onClose }: QrModalProps) {
               </button>
             </div>
 
-            <div className="overflow-hidden rounded-2xl bg-white p-3">
-              <img
-                src={link.qr_data_url}
-                alt={link.label}
-                className="mx-auto aspect-square w-full max-w-[280px] object-contain"
-              />
+            <div className="flex aspect-square items-center justify-center overflow-hidden rounded-2xl bg-white p-3">
+              {qrUrl ? (
+                <img
+                  src={qrUrl}
+                  alt={link.label}
+                  className="mx-auto aspect-square w-full max-w-[280px] object-contain"
+                />
+              ) : (
+                <span className="text-xs text-zinc-500">Генерация QR-кода...</span>
+              )}
             </div>
 
             <p className="mt-3 text-center text-[11px] text-zinc-400">

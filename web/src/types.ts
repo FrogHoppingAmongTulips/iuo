@@ -15,9 +15,8 @@ export interface ServerItem {
   id: number;
   name: string;
   host: string;
-  port: number;
-  username: string;
-  host_fingerprint: string | null;
+  hostname: string;
+  agent_url: string;
 }
 
 export interface BootstrapData {
@@ -28,10 +27,8 @@ export interface BootstrapData {
 
 export interface CreateServerPayload {
   name: string;
-  host: string;
-  port: number;
-  username: string;
-  password: string;
+  agent_url: string;
+  agent_token: string;
 }
 
 export interface ProtocolItem {
@@ -86,7 +83,6 @@ export interface PortsData {
 
 export interface ClientItem {
   id: number;
-  server_id: number;
   name: string;
 }
 
@@ -95,7 +91,6 @@ export interface ClientLinkItem {
   title: string;
   label: string;
   uri: string;
-  qr_data_url: string;
 }
 
 export interface ClientLinksData {

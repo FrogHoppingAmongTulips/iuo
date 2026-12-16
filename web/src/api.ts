@@ -1,4 +1,4 @@
-import { getInitData } from "./telegram";
+import { callServerless } from "./telegram";
 import type {
   BootstrapData,
   ClientItem,
@@ -10,86 +10,61 @@ import type {
   ServerSummary,
 } from "./types";
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers);
-  headers.set("Accept", "application/json");
-  headers.set("X-Telegram-Init-Data", getInitData());
-  if (init?.body && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
-  }
-
-  const response = await fetch(path, {
-    ...init,
-    headers,
-  });
-
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const message =
-      typeof data?.error === "string" && data.error.trim().length > 0
-        ? data.error
-        : `Ошибка запроса (${response.status})`;
-    throw new Error(message);
-  }
-
-  return data as T;
-}
-
 export const api = {
-  bootstrap: () => request<BootstrapData>("/api/bootstrap"),
+  bootstrap: () =>
+    callServerless<BootstrapData>("bootstrap", {
+      origin: window.location.origin,
+    }),
 
   saveUiState: (active_server_id: number | null, active_screen: string) =>
-    request<void>("/api/ui-state", {
-      method: "PUT",
-      body: JSON.stringify({ active_server_id, active_screen }),
+    callServerless<{ ok: boolean }>("saveUiState", {
+      active_server_id,
+      active_screen,
     }),
 
   createServer: (payload: CreateServerPayload) =>
-    request<ServerItem>("/api/servers", {
-      method: "POST",
-      body: JSON.stringify(payload),
+    callServerless<ServerItem>("addServer", {
+      name: payload.name,
+      agent_url: payload.agent_url,
+      agent_token: payload.agent_token,
     }),
 
   deleteServer: (id: number) =>
-    request<void>(`/api/servers/${id}`, {
-      method: "DELETE",
-    }),
+    callServerless<{ ok: boolean }>("deleteServer", { server_id: id }),
 
-  getSummary: (id: number) => request<ServerSummary>(`/api/servers/${id}/summary`),
+  getSummary: (id: number) =>
+    callServerless<ServerSummary>("serverSummary", { server_id: id }),
 
-  getPorts: (id: number) => request<PortsData>(`/api/servers/${id}/ports`),
+  getPorts: (id: number) =>
+    callServerless<PortsData>("serverPorts", { server_id: id }),
 
   restartXray: (id: number) =>
-    request<{ status: string }>(`/api/servers/${id}/restart`, {
-      method: "POST",
-    }),
+    callServerless<{ status: string }>("restartXray", { server_id: id }),
 
   listProtocols: (id: number) =>
-    request<ProtocolItem[]>(`/api/servers/${id}/protocols`),
+    callServerless<ProtocolItem[]>("listProtocols", { server_id: id }),
 
   toggleProtocol: (id: number, kind: string) =>
-    request<{ enabled: boolean; protocols: ProtocolItem[] }>(
-      `/api/servers/${id}/protocols/${kind}/toggle`,
-      { method: "POST" },
-    ),
-
-  listClients: (id: number) => request<ClientItem[]>(`/api/servers/${id}/clients`),
-
-  createClient: (id: number, name: string) =>
-    request<ClientItem>(`/api/servers/${id}/clients`, {
-      method: "POST",
-      body: JSON.stringify({ name }),
+    callServerless<{ enabled: boolean; protocols: ProtocolItem[] }>("toggleProtocol", {
+      server_id: id,
+      kind,
     }),
 
+  listClients: (id: number) =>
+    callServerless<ClientItem[]>("listClients", { server_id: id }),
+
+  createClient: (id: number, name: string) =>
+    callServerless<ClientItem>("createClient", { server_id: id, name }),
+
   deleteClient: (serverId: number, clientId: number) =>
-    request<void>(`/api/servers/${serverId}/clients/${clientId}`, {
-      method: "DELETE",
+    callServerless<{ ok: boolean }>("deleteClient", {
+      server_id: serverId,
+      client_id: clientId,
     }),
 
   getClientLinks: (serverId: number, clientId: number) =>
-    request<ClientLinksData>(`/api/servers/${serverId}/clients/${clientId}/links`),
+    callServerless<ClientLinksData>("clientLinks", {
+      server_id: serverId,
+      client_id: clientId,
+    }),
 };
