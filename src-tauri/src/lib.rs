@@ -4,11 +4,12 @@ mod error;
 mod infra;
 
 use crate::core::AppCore;
+use crate::core::vpn::VpnManager;
 use crate::infra::crypto::{Crypto, load_or_create_master_key};
 use crate::infra::db::Database;
 use std::env;
 use std::path::PathBuf;
-use tauri::Manager;
+use tauri::{Manager, RunEvent};
 use tracing_subscriber::EnvFilter;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -19,7 +20,7 @@ pub fn run() {
         )
         .init();
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .setup(|app| {
             let data_dir = resolve_data_dir(app)?;
             let master_key = load_or_create_master_key(&data_dir)?;
@@ -28,7 +29,9 @@ pub fn run() {
             let db_url = format!("sqlite://{}?mode=rwc", db_path.display());
             let db = tauri::async_runtime::block_on(Database::connect(&db_url))?;
             let core = AppCore::new(db, crypto);
+            let vpn = VpnManager::new(data_dir);
             app.manage(core);
+            app.manage(vpn);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -48,9 +51,21 @@ pub fn run() {
             commands::clients::create_server_client,
             commands::clients::delete_server_client,
             commands::clients::get_client_links,
+            commands::vpn::get_vpn_status,
+            commands::vpn::connect_vpn,
+            commands::vpn::disconnect_vpn,
+            commands::vpn::probe_vpn_network,
         ])
-        .run(tauri::generate_context!())
-        .expect("не удалось запустить приложение iuo");
+        .build(tauri::generate_context!())
+        .expect("failed to build iuo application");
+
+    app.run(|app_handle, event| {
+        if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. })
+            && let Some(vpn) = app_handle.try_state::<VpnManager>()
+        {
+            vpn.shutdown_sync();
+        }
+    });
 }
 
 fn resolve_data_dir(app: &tauri::App) -> Result<PathBuf, Box<dyn std::error::Error>> {

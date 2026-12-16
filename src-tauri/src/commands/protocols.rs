@@ -1,3 +1,4 @@
+use crate::core::vpn::VpnManager;
 use crate::core::xray::ProtocolKind;
 use crate::core::{AppCore, ProtocolStatusView};
 use crate::error::AppError;
@@ -52,8 +53,7 @@ pub async fn toggle_server_protocol(
     server_id: i64,
     kind: String,
 ) -> Result<ToggleProtocolResponse, AppError> {
-    let parsed =
-        ProtocolKind::parse(&kind).ok_or_else(|| AppError::from("неизвестный протокол"))?;
+    let parsed = ProtocolKind::parse(&kind).ok_or_else(|| AppError::from("Unknown protocol"))?;
     let enabled = core.toggle_protocol(server_id, parsed).await?;
     let protocols = core
         .list_server_protocols(server_id)
@@ -70,8 +70,7 @@ pub async fn install_server_protocol(
     server_id: i64,
     kind: String,
 ) -> Result<Vec<ProtocolDto>, AppError> {
-    let parsed =
-        ProtocolKind::parse(&kind).ok_or_else(|| AppError::from("неизвестный протокол"))?;
+    let parsed = ProtocolKind::parse(&kind).ok_or_else(|| AppError::from("Unknown protocol"))?;
     core.install_protocol(server_id, parsed).await?;
     let protocols = core
         .list_server_protocols(server_id)
@@ -85,11 +84,16 @@ pub async fn install_server_protocol(
 #[tauri::command]
 pub async fn remove_server_protocol(
     core: State<'_, AppCore>,
+    vpn: State<'_, VpnManager>,
     server_id: i64,
     kind: String,
 ) -> Result<Vec<ProtocolDto>, AppError> {
-    let parsed =
-        ProtocolKind::parse(&kind).ok_or_else(|| AppError::from("неизвестный протокол"))?;
+    let parsed = ProtocolKind::parse(&kind).ok_or_else(|| AppError::from("Unknown protocol"))?;
+    let current = vpn.status().await;
+    if current.server_id == Some(server_id) && current.protocol.as_deref() == Some(parsed.as_str())
+    {
+        let _ = vpn.disconnect().await;
+    }
     core.remove_protocol(server_id, parsed).await?;
     let protocols = core
         .list_server_protocols(server_id)

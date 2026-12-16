@@ -14,17 +14,17 @@ pub const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Error)]
 pub enum SshError {
-    #[error("превышено время ожидания SSH-операции")]
+    #[error("SSH operation timed out")]
     Timeout,
-    #[error("ошибка подключения по SSH: {0}")]
+    #[error("SSH connection failed: {0}")]
     Connection(String),
-    #[error("ошибка авторизации на сервере")]
+    #[error("SSH authentication failed")]
     AuthFailed,
-    #[error("отпечаток ключа сервера не совпадает с сохранённым")]
+    #[error("Server host fingerprint does not match stored key")]
     FingerprintMismatch,
-    #[error("некорректный приватный SSH-ключ: {0}")]
+    #[error("Invalid private SSH key: {0}")]
     InvalidKey(String),
-    #[error("ошибка выполнения команды на сервере: {0}")]
+    #[error("Remote SSH command failed: {0}")]
     Command(String),
 }
 

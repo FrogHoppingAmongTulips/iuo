@@ -22,17 +22,17 @@ const INSTALL_TIMEOUT: Duration = Duration::from_secs(180);
 pub enum XrayError {
     #[error("{0}")]
     Ssh(#[from] SshError),
-    #[error("не удалось установить Xray-core: {0}")]
+    #[error("Failed to install Xray-core: {0}")]
     InstallFailed(String),
-    #[error("не удалось сгенерировать ключи REALITY: {0}")]
+    #[error("Failed to generate REALITY keys: {0}")]
     KeygenFailed(String),
-    #[error("не удалось создать TLS-сертификат для Hysteria 2: {0}")]
+    #[error("Failed to generate Hysteria 2 TLS certificate: {0}")]
     CertFailed(String),
-    #[error("проверка конфигурации Xray не пройдена: {0}")]
+    #[error("Xray config validation failed: {0}")]
     ValidationFailed(String),
-    #[error("не удалось применить конфигурацию Xray: {0}")]
+    #[error("Failed to apply Xray config: {0}")]
     ApplyFailed(String),
-    #[error("ошибка сериализации настроек протокола: {0}")]
+    #[error("Failed to serialize protocol settings: {0}")]
     Serde(#[from] serde_json::Error),
 }
 

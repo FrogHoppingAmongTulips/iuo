@@ -1,5 +1,6 @@
 pub mod links;
 pub mod monitor;
+pub mod vpn;
 pub mod xray;
 
 use crate::core::links::{ClientLink, build_client_links};
@@ -34,13 +35,13 @@ pub enum CoreError {
     Monitor(#[from] MonitorError),
     #[error("{0}")]
     Xray(#[from] XrayError),
-    #[error("сервер не найден")]
+    #[error("Server not found")]
     ServerNotFound,
-    #[error("клиент не найден")]
+    #[error("Client not found")]
     ClientNotFound,
-    #[error("некорректные входные данные: {0}")]
+    #[error("{0}")]
     Validation(String),
-    #[error("порт {port}/{proto} уже занят процессом {process}")]
+    #[error("Port {port}/{proto} is already used by {process}")]
     PortInUse {
         port: u16,
         proto: String,
@@ -87,7 +88,7 @@ impl AppCore {
         let username = username.trim();
         if name.is_empty() || host.is_empty() || username.is_empty() || password.is_empty() {
             return Err(CoreError::Validation(
-                "заполните название сервера, адрес, пользователя и пароль".into(),
+                "Please fill in name, host, username, and password".into(),
             ));
         }
 
@@ -361,7 +362,7 @@ impl AppCore {
         let name = raw_name.trim();
         if name.is_empty() || name.len() > 48 {
             return Err(CoreError::Validation(
-                "имя клиента должно быть от 1 до 48 символов".into(),
+                "Client name must be between 1 and 48 characters".into(),
             ));
         }
 
@@ -412,6 +413,47 @@ impl AppCore {
         let active = self.build_active_configs(&records)?;
         let links = build_client_links(&server.name, &server.host, &client, &active);
         Ok((server, client, links))
+    }
+
+    pub async fn prepare_vpn_connection(
+        &self,
+        server_id: i64,
+        preferred_protocol: Option<ProtocolKind>,
+    ) -> Result<(ServerRecord, ActiveProtocolConfig, VpnClientRecord), CoreError> {
+        let server = self.get_server(server_id).await?;
+        let records = self.db.list_protocols(server_id).await?;
+        let active = self.build_active_configs(&records)?;
+        if active.is_empty() {
+            return Err(CoreError::Validation(
+                "Install at least one protocol on this server first".into(),
+            ));
+        }
+
+        let selected = match preferred_protocol {
+            Some(kind) => active
+                .into_iter()
+                .find(|cfg| cfg.kind == kind)
+                .ok_or_else(|| {
+                    CoreError::Validation(format!(
+                        "{} is not installed on this server",
+                        kind.title()
+                    ))
+                })?,
+            None => active.into_iter().next().unwrap(),
+        };
+
+        let existing_clients = self.db.list_clients(server_id).await?;
+        let client = match existing_clients
+            .iter()
+            .find(|c| c.name == "iuo-desktop")
+            .or_else(|| existing_clients.first())
+            .cloned()
+        {
+            Some(client) => client,
+            None => self.create_client(server_id, "iuo-desktop").await?,
+        };
+
+        Ok((server, selected, client))
     }
 
     async fn sync_server_xray(&self, server: &ServerRecord) -> Result<(), CoreError> {

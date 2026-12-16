@@ -8,9 +8,9 @@ pub const DEFAULT_PROFILE_KEY: &str = "default";
 
 #[derive(Debug, Error)]
 pub enum DbError {
-    #[error("ошибка базы данных: {0}")]
+    #[error("Database error: {0}")]
     Sqlx(#[from] sqlx::Error),
-    #[error("ошибка миграции базы данных: {0}")]
+    #[error("Database migration error: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
 }
 

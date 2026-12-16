@@ -1,4 +1,5 @@
 use crate::core::AppCore;
+use crate::core::vpn::VpnManager;
 use crate::error::AppError;
 use crate::infra::db::{ServerRecord, UiStateRecord};
 use serde::{Deserialize, Serialize};
@@ -93,7 +94,7 @@ pub async fn add_server(
 ) -> Result<ServerDto, AppError> {
     let port = input.port.unwrap_or(22);
     if port == 0 {
-        return Err(AppError::from("порт SSH должен быть от 1 до 65535"));
+        return Err(AppError::from("SSH port must be between 1 and 65535"));
     }
     let username = input
         .username
@@ -110,18 +111,32 @@ pub async fn add_server(
 }
 
 #[tauri::command]
-pub async fn delete_server(core: State<'_, AppCore>, server_id: i64) -> Result<(), AppError> {
+pub async fn delete_server(
+    core: State<'_, AppCore>,
+    vpn: State<'_, VpnManager>,
+    server_id: i64,
+) -> Result<(), AppError> {
+    if vpn.status().await.server_id == Some(server_id) {
+        let _ = vpn.disconnect().await;
+    }
     let deleted = core.delete_server(server_id).await?;
     if !deleted {
-        return Err(AppError::from("сервер не найден"));
+        return Err(AppError::from("Server not found"));
     }
-    let _ = core.set_ui_state(None, "dashboard").await;
+    let _ = core.set_ui_state(None, "vpn").await;
     Ok(())
 }
 
 #[tauri::command]
-pub async fn wipe_server(core: State<'_, AppCore>, server_id: i64) -> Result<(), AppError> {
+pub async fn wipe_server(
+    core: State<'_, AppCore>,
+    vpn: State<'_, VpnManager>,
+    server_id: i64,
+) -> Result<(), AppError> {
+    if vpn.status().await.server_id == Some(server_id) {
+        let _ = vpn.disconnect().await;
+    }
     core.wipe_and_delete_server(server_id).await?;
-    let _ = core.set_ui_state(None, "dashboard").await;
+    let _ = core.set_ui_state(None, "vpn").await;
     Ok(())
 }
