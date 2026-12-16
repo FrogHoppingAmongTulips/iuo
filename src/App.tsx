@@ -96,6 +96,8 @@ export function App() {
   const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [ipOverrides, setIpOverrides] = useState<Record<number, boolean>>({});
   const [serverCache, setServerCache] = useState<Record<number, ServerCacheEntry>>({});
+  const serverCacheRef = useRef<Record<number, ServerCacheEntry>>(serverCache);
+  serverCacheRef.current = serverCache;
   const [refreshingStatsServerId, setRefreshingStatsServerId] = useState<number | null>(null);
   const [loadingLinksId, setLoadingLinksId] = useState<number | null>(null);
   const [showConnectModal, setShowConnectModal] = useState(false);
@@ -186,44 +188,46 @@ export function App() {
           desktopApi.listProtocols(serverId),
           desktopApi.listClients(serverId),
         ]);
-        let nextSelectedId: number | null = null;
-        let needsLinks = false;
+        const existing = serverCacheRef.current[serverId] ?? EMPTY_CACHE_ENTRY;
+        const preserved =
+          existing.selectedClientId !== null &&
+          clientList.some((c) => c.id === existing.selectedClientId)
+            ? existing.selectedClientId
+            : (clientList[0]?.id ?? null);
+        const hasActiveProtos = protoList.some((p) => p.enabled);
+
+        const freshLinks =
+          preserved !== null && hasActiveProtos
+            ? await desktopApi.getClientLinks(serverId, preserved).catch(() => null)
+            : null;
 
         setServerCache((prev) => {
-          const existing = prev[serverId] ?? EMPTY_CACHE_ENTRY;
-          const preserved =
-            existing.selectedClientId !== null &&
-            clientList.some((c) => c.id === existing.selectedClientId)
-              ? existing.selectedClientId
-              : (clientList[0]?.id ?? null);
-          nextSelectedId = preserved;
-          needsLinks =
-            preserved !== null &&
-            protoList.some((p) => p.enabled) &&
-            !existing.linksCache[preserved];
+          const cur = prev[serverId] ?? EMPTY_CACHE_ENTRY;
+          const nextLinks =
+            freshLinks && preserved !== null
+              ? { ...cur.linksCache, [preserved]: freshLinks }
+              : cur.linksCache;
           return {
             ...prev,
             [serverId]: {
-              ...existing,
+              ...cur,
               loaded: true,
               protocols: protoList,
               clients: clientList,
+              linksCache: nextLinks,
               selectedClientId: preserved,
             },
           };
         });
 
-        if (needsLinks && nextSelectedId !== null) {
-          void fetchLinksForClient(serverId, nextSelectedId);
-        }
-        if (clientList.length > 0 && protoList.some((p) => p.enabled)) {
+        if (clientList.length > 0 && hasActiveProtos) {
           void refreshStatsForServer(serverId);
         }
       } catch (err) {
         showToast("error", err instanceof Error ? err.message : "Failed to load server data.");
       }
     },
-    [fetchLinksForClient, refreshStatsForServer, showToast],
+    [refreshStatsForServer, showToast],
   );
 
   useEffect(() => {
@@ -281,6 +285,19 @@ export function App() {
   const activeCache =
     activeServer !== null ? (serverCache[activeServer.id] ?? EMPTY_CACHE_ENTRY) : EMPTY_CACHE_ENTRY;
 
+  useEffect(() => {
+    if (
+      activeServer === null ||
+      activeCache.selectedClientId === null ||
+      !activeCache.protocols.some((p) => p.enabled) ||
+      activeCache.linksCache[activeCache.selectedClientId] ||
+      loadingLinksId === activeCache.selectedClientId
+    ) {
+      return;
+    }
+    void fetchLinksForClient(activeServer.id, activeCache.selectedClientId);
+  }, [activeServer, activeCache, loadingLinksId, fetchLinksForClient]);
+
   const selectServer = (serverId: number) => {
     setActiveServerId(serverId);
     if (exitServerId === serverId) {
@@ -306,8 +323,8 @@ export function App() {
   const selectTab = (tab: ScreenTab) => {
     setActiveTab(tab);
     void desktopApi.saveUiState(activeServerId, tab).catch(() => {});
-    if (tab === "clients" && activeServer !== null && activeCache.protocols.some((p) => p.enabled)) {
-      void refreshStatsForServer(activeServer.id);
+    if (tab === "clients" && activeServer !== null) {
+      void hydrateServer(activeServer.id);
     }
   };
 

@@ -2,6 +2,10 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [1.8.1] — 2026-12-16
+### Fixed
+- Fixed React 19 batched state updater bug in `hydrateServer` that skipped fetching client protocol keys on load and falsely displayed "No active protocols on this server" in `Clients` when protocols were installed.
+
 ## [1.8.0] — 2026-12-16
 ### Added
 - **2-Server Multi-Hop Chaining (Double VPN):** When 2+ servers are added, a clean `+ 2nd server` / `→ <Server>` upward dropdown appears in the VPN dock; Xray automatically chains traffic through Server 1 → Server 2 via `sockopt.dialerProxy` with automatic best-protocol selection on the exit server and live route display (`Server 1 → Server 2`).

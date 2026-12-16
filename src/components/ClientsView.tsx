@@ -286,9 +286,15 @@ export function ClientsView({
                   {t.clients.openProtocols}
                 </button>
               </div>
-            ) : !activeLinksData || activeLinksData.links.length === 0 ? (
+            ) : !activeLinksData ? (
+              <div className="max-w-[720px] space-y-2.5">
+                {[1, 2].map((idx) => (
+                  <div key={idx} className="h-14 animate-pulse rounded-xl bg-[#141417]" />
+                ))}
+              </div>
+            ) : activeLinksData.links.length === 0 ? (
               <div className="py-14 text-center text-xs text-zinc-500">
-                {isLoadingSelectedLinks ? "..." : t.clients.noActiveProtocols}
+                {t.clients.noActiveProtocols}
               </div>
             ) : (
               <div
