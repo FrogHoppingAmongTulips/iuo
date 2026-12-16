@@ -1,97 +1,85 @@
-# Архитектура проекта
+# Архитектура проекта iuo
 
 ## Структура каталогов
 ```text
-tgvpn/
-├── Cargo.toml
-├── tgcloud.jsonc
+iuo/
+├── .github/
+│   └── workflows/
+│       ├── ci.yml
+│       └── release.yml
 ├── .env.example
 ├── .gitignore
 ├── README.md
 ├── ARCHITECTURE.md
 ├── AGENT_RULES.md
 ├── CHANGELOG.md
-├── deploy/
-│   └── install-agent.sh
-├── migrations/
-│   └── 0001_init.sql
-├── tgcloud/
-│   ├── schema.js
-│   ├── lib/
-│   │   ├── auth.js
-│   │   └── agent.js
-│   ├── handlers/
-│   │   ├── message.js
-│   │   └── inline_query.js
-│   └── endpoints/
-│       ├── bootstrap.js
-│       ├── saveUiState.js
-│       ├── addServer.js
-│       ├── deleteServer.js
-│       ├── serverSummary.js
-│       ├── serverPorts.js
-│       ├── restartXray.js
-│       ├── listProtocols.js
-│       ├── toggleProtocol.js
-│       ├── listClients.js
-│       ├── createClient.js
-│       ├── deleteClient.js
-│       └── clientLinks.js
+├── package.json
+├── tsconfig.json
+├── vite.config.ts
+├── index.html
 ├── src/
-│   ├── main.rs
-│   ├── bin/
-│   │   └── tgvpn-agent.rs
-│   ├── agent/
-│   │   └── mod.rs
-│   ├── api/
-│   │   ├── mod.rs
-│   │   └── auth.rs
-│   ├── bot/
-│   │   ├── mod.rs
-│   │   ├── handlers.rs
-│   │   └── inline.rs
-│   ├── core/
-│   │   ├── mod.rs
-│   │   ├── monitor.rs
-│   │   ├── xray.rs
-│   │   └── links.rs
-│   ├── config.rs
-│   ├── crypto.rs
-│   ├── db/
-│   │   └── mod.rs
-│   └── ssh/
-│       └── mod.rs
-└── web/
-    ├── package.json
-    ├── vite.config.ts
+│   ├── main.tsx
+│   ├── index.css
+│   ├── App.tsx
+│   ├── types/
+│   │   └── index.ts
+│   ├── services/
+│   │   └── desktopApi.ts
+│   └── components/
+│       ├── ThermalCanvas.tsx
+│       ├── ConnectSheet.tsx
+│       ├── DashboardTab.tsx
+│       ├── ProtocolsTab.tsx
+│       ├── ClientsTab.tsx
+│       └── QrModal.tsx
+└── src-tauri/
+    ├── Cargo.toml
+    ├── build.rs
+    ├── tauri.conf.json
+    ├── capabilities/
+    │   └── default.json
+    ├── icons/
+    ├── migrations/
+    │   └── 0001_init.sql
     └── src/
-        ├── App.tsx
-        ├── api.ts
-        ├── telegram.ts
-        ├── types.ts
-        └── components/
-            ├── ThermalCanvas.tsx
-            ├── ConnectSheet.tsx
-            ├── DashboardTab.tsx
-            ├── ProtocolsTab.tsx
-            ├── ClientsTab.tsx
-            └── QrModal.tsx
-```
-
-## Поток данных (Telegram Serverless + Rust-агент)
-```text
-Telegram App (Mini App / @syilo_bot)
-        │  Telegram.WebApp.Serverless.call / InlineQuery
-        ▼
-Telegram Serverless (tgcloud)
-  ├── Static Mini App (web/dist -> https://app<id>.tgcloud.ai/)
-  ├── Cloud SQLite (servers, ui_state, cached_links) + kv (admin_id, mini_app_url)
-  └── endpoints/*.js ── HTTP/HTTPS + Bearer token ──▶ tgvpn-agent (Rust, systemd на VPS)
-                                                           └── Xray-core (Vision / XHTTP / Hysteria 2)
+        ├── main.rs
+        ├── lib.rs
+        ├── error.rs
+        ├── commands/
+        │   ├── mod.rs
+        │   ├── servers.rs
+        │   ├── monitor.rs
+        │   ├── protocols.rs
+        │   └── clients.rs
+        ├── core/
+        │   ├── mod.rs
+        │   ├── monitor.rs
+        │   ├── xray.rs
+        │   └── links.rs
+        └── infra/
+            ├── mod.rs
+            ├── crypto.rs
+            ├── db.rs
+            └── ssh.rs
 ```
 
 ## Слои и ответственность
-- `tgcloud/` — серверлесс-бэкенд на серверах Telegram: атомарная привязка `admin_id` в `kv`, облачная SQLite (без FK), проксирование команд к `tgvpn-agent` через `sdk/fetch`, кеш ссылок для мгновенного `inline_query`.
-- `web/` — Telegram Mini App (React + TypeScript + Vite + Tailwind + Framer Motion): вызывает `Telegram.WebApp.Serverless.call`, рендерит QR-коды в браузере, хранит выбранный сервер и вкладку в `ui_state`.
-- `src/agent/` и `src/bin/tgvpn-agent.rs` — автономный Rust-агент на целевом VPS: `Bearer`-авторизация (constant-time сравнение), локальное исполнение команд через `LocalExecutor`, шифрование ключей протоколов (`AES-256-GCM`) и управление `Xray-core` через общее ядро `src/core/`.
-- `src/core/` — переиспользуемая бизнес-логика (`monitor`, `xray`, `links`), общая для локального SSH-бота `tgvpn` и VPS-агента `tgvpn-agent`.
+- `src/` (Frontend — React 19, TypeScript, Tailwind CSS, Framer Motion):
+  - `types/` — единые контракты данных IPC.
+  - `services/desktopApi.ts` — типизированная обёртка над `invoke()` из `@tauri-apps/api/core`.
+  - `components/` — изолированные экраны и визуальные компоненты (`ThermalCanvas`, `ConnectSheet`, `DashboardTab`, `ProtocolsTab`, `ClientsTab`, `QrModal`).
+- `src-tauri/src/` (Backend — Rust + Tauri v2):
+  - `commands/` — тонкий IPC-слой, принимающий вызовы интерфейса и преобразующий результаты `AppCore` в DTO.
+  - `core/` — предметная логика без привязки к Tauri (`monitor`, `xray`, `links`, `AppCore`).
+  - `infra/` — инфраструктурные адаптеры:
+    - `crypto` — шифрование `AES-256-GCM`, генерация SSH-ключей `Ed25519`, автоинициализация локального `master.key` в системной папке приложения ОС.
+    - `db` — локальная SQLite (`servers`, `server_protocols`, `vpn_clients`, `ui_state`) с миграциями.
+    - `ssh` — асинхронный SSH-клиент (`russh`): авторизация, проверка отпечатка сервера (TOFU), автоустановка публичного ключа и атомарная запись файлов.
+
+## Поток данных
+```text
+React UI (WebView) ── Tauri IPC invoke() ──▶ commands/ ──▶ core/AppCore ──▶ infra/ssh ──▶ VPS (Xray-core / systemd)
+                                                                │
+                                                        infra/db + crypto
+                                                    (SQLite + AES-256-GCM)
+```
