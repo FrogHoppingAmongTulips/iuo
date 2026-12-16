@@ -83,6 +83,12 @@ pub struct UiStateRecord {
     pub active_screen: String,
 }
 
+#[derive(Debug, Clone, FromRow)]
+pub struct AppSettingsRecord {
+    pub language: String,
+    pub mask_ips: i64,
+}
+
 #[derive(Debug, Clone)]
 pub struct NewServer {
     pub name: String,
@@ -583,6 +589,49 @@ impl Database {
         .await?;
         Ok(row)
     }
+
+    pub async fn get_app_settings(&self) -> Result<AppSettingsRecord, DbError> {
+        let row = sqlx::query_as::<_, AppSettingsRecord>(
+            "SELECT language, mask_ips
+             FROM app_settings
+             WHERE profile_key = ?1",
+        )
+        .bind(DEFAULT_PROFILE_KEY)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.unwrap_or(AppSettingsRecord {
+            language: "en".to_string(),
+            mask_ips: 1,
+        }))
+    }
+
+    pub async fn set_app_settings(
+        &self,
+        language: &str,
+        mask_ips: bool,
+    ) -> Result<AppSettingsRecord, DbError> {
+        let now = unix_now();
+        let norm_lang = if language.eq_ignore_ascii_case("ru") {
+            "ru"
+        } else {
+            "en"
+        };
+        sqlx::query(
+            "INSERT INTO app_settings (profile_key, language, mask_ips, updated_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(profile_key) DO UPDATE SET
+                 language = excluded.language,
+                 mask_ips = excluded.mask_ips,
+                 updated_at = excluded.updated_at",
+        )
+        .bind(DEFAULT_PROFILE_KEY)
+        .bind(norm_lang)
+        .bind(i64::from(mask_ips))
+        .bind(now)
+        .execute(&self.pool)
+        .await?;
+        self.get_app_settings().await
+    }
 }
 
 fn unix_now() -> i64 {
@@ -760,5 +809,13 @@ mod tests {
             .unwrap();
         assert_eq!(db.list_split_tunnel_rules().await.unwrap().len(), 1);
         assert!(db.delete_split_tunnel_rule(rule.id).await.unwrap());
+
+        let defaults = db.get_app_settings().await.unwrap();
+        assert_eq!(defaults.language, "en");
+        assert_eq!(defaults.mask_ips, 1);
+
+        let updated = db.set_app_settings("ru", false).await.unwrap();
+        assert_eq!(updated.language, "ru");
+        assert_eq!(updated.mask_ips, 0);
     }
 }

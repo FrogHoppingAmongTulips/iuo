@@ -56,6 +56,8 @@ pub fn run() {
             commands::routing::update_split_tunnel_config,
             commands::routing::add_split_tunnel_rule,
             commands::routing::delete_split_tunnel_rule,
+            commands::routing::get_app_settings,
+            commands::routing::update_app_settings,
             commands::routing::list_desktop_apps,
             commands::vpn::get_vpn_status,
             commands::vpn::connect_vpn,

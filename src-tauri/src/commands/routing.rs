@@ -94,6 +94,34 @@ pub async fn delete_split_tunnel_rule(
     })
 }
 
+#[derive(Serialize)]
+pub struct AppSettingsDto {
+    pub language: String,
+    pub mask_ips: bool,
+}
+
+#[tauri::command]
+pub async fn get_app_settings(core: State<'_, AppCore>) -> Result<AppSettingsDto, AppError> {
+    let rec = core.get_app_settings().await?;
+    Ok(AppSettingsDto {
+        language: rec.language,
+        mask_ips: rec.mask_ips != 0,
+    })
+}
+
+#[tauri::command]
+pub async fn update_app_settings(
+    core: State<'_, AppCore>,
+    language: String,
+    mask_ips: bool,
+) -> Result<AppSettingsDto, AppError> {
+    let rec = core.set_app_settings(&language, mask_ips).await?;
+    Ok(AppSettingsDto {
+        language: rec.language,
+        mask_ips: rec.mask_ips != 0,
+    })
+}
+
 #[tauri::command]
 pub async fn list_desktop_apps() -> Result<Vec<InstalledApp>, AppError> {
     Ok(list_installed_apps())

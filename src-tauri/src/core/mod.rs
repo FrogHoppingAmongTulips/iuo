@@ -26,8 +26,8 @@ use crate::core::xray::{
 };
 use crate::infra::crypto::{Crypto, CryptoError};
 use crate::infra::db::{
-    Database, DbError, NewServer, ServerProtocolRecord, ServerRecord, SplitTunnelConfigRecord,
-    SplitTunnelRuleRecord, UiStateRecord, UpsertProtocol, VpnClientRecord,
+    AppSettingsRecord, Database, DbError, NewServer, ServerProtocolRecord, ServerRecord,
+    SplitTunnelConfigRecord, SplitTunnelRuleRecord, UiStateRecord, UpsertProtocol, VpnClientRecord,
 };
 use crate::infra::ssh::{DEFAULT_CONNECT_TIMEOUT, RemoteExecutor, SshError, SshSession, SshTarget};
 use serde::Serialize;
@@ -721,6 +721,18 @@ impl AppCore {
 
     pub async fn delete_split_tunnel_rule(&self, id: i64) -> Result<bool, CoreError> {
         Ok(self.db.delete_split_tunnel_rule(id).await?)
+    }
+
+    pub async fn get_app_settings(&self) -> Result<AppSettingsRecord, CoreError> {
+        Ok(self.db.get_app_settings().await?)
+    }
+
+    pub async fn set_app_settings(
+        &self,
+        language: &str,
+        mask_ips: bool,
+    ) -> Result<AppSettingsRecord, CoreError> {
+        Ok(self.db.set_app_settings(language, mask_ips).await?)
     }
 
     async fn sync_server_services(&self, server: &ServerRecord) -> Result<(), CoreError> {
