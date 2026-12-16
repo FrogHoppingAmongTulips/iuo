@@ -27,13 +27,18 @@ iuo/
 │   │   └── index.ts
 │   ├── services/
 │   │   └── desktopApi.ts
+│   ├── i18n/
+│   │   └── translations.ts
 │   └── components/
 │       ├── AuraWaveCanvas.tsx
+│       ├── ClientsView.tsx
+│       ├── ConfirmModal.tsx
 │       ├── ConnectSheet.tsx
-│       ├── VpnView.tsx
+│       ├── ProtocolsView.tsx
+│       ├── QrModal.tsx
+│       ├── SettingsView.tsx
 │       ├── SplitTunnelModal.tsx
-│       ├── ServerWorkspace.tsx
-│       └── QrModal.tsx
+│       └── VpnView.tsx
 └── src-tauri/
     ├── Cargo.toml
     ├── build.rs
@@ -43,7 +48,8 @@ iuo/
     ├── icons/
     ├── migrations/
     │   ├── 0001_init.sql
-    │   └── 0002_stats_and_rules.sql
+    │   ├── 0002_stats_and_rules.sql
+    │   └── 0003_app_settings.sql
     └── src/
         ├── main.rs
         ├── lib.rs

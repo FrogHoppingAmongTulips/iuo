@@ -2,6 +2,19 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [1.6.0] — 2026-12-16
+### Added
+- **4-Tab Top Navigation (`VPN` | `Clients` | `Servers` | `Settings`):** Promoted `Clients` to a dedicated top-level tab and added `Settings` with live **English / Русский** language switching, default IP masking toggle, and server management (`Restart`, `Remove`, `Wipe`).
+- **Native Desktop App Icons:** Pure-Rust `.icns` PNG chunk extraction displays real macOS icons (`Discord`, `Telegram`, `Firefox`, `Safari`, `Termius`, etc.) inside Split Tunneling app picker and chips.
+- **WebGL Fluid Ribbon Background (`AuraWaveCanvas`):** Domain-warped organic fluid shader with luminous contour filaments — monochrome black & silver-white when connected and healthy, crimson-black on error, plus gradual hover brightness ramp (`duration-700` + shader hover response).
+- **Upward Protocol Dropdown:** Replaced inline protocol buttons in the VPN dock with a compact upward-opening dropdown selector.
+
+### Fixed
+- Eliminated visual tearing and layout jumps when adding/deleting clients, protocols, or split rules by moving notices to floating toasts, preloading client links atomically before switching selection, fixing Split Tunnel modal height, removing inline `Cancel` button swaps, and using a calm `ConfirmModal` for destructive server actions.
+- Eliminated `Last active` disappearing/flashing when jumping between `VPN` and `Clients` by caching per-server protocols, clients, links, and stats in `App.tsx`.
+- Replaced relative `"Just now"` in `Last active` with exact local time/date (`Today, HH:MM` / `MMM D, HH:MM`).
+- Removed IP display from the bottom VPN dock (keeping only latency `ms`) and added matching rounded pill outlines to `Remove`, `Wipe`, and `Delete` buttons.
+
 ## [1.5.0] — 2026-12-16
 ### Added
 - **Expanded Protocols & Grouped VLESS:** Grouped `VLESS` row expanding into `REALITY Vision`, `REALITY XHTTP`, and `REALITY gRPC`, plus **Trojan TLS** (`pinnedPeerCertSha256`) and native **WireGuard** (`wg-quick@wg0` on VPS, `.conf`/QR export, and userspace `noKernelTun` desktop client support).
