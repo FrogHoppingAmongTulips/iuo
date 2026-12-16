@@ -4,6 +4,8 @@ mod config;
 mod crypto;
 #[allow(dead_code)]
 mod db;
+#[allow(dead_code)]
+mod ssh;
 
 use crate::config::AppConfig;
 use crate::crypto::Crypto;

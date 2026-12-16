@@ -9,6 +9,7 @@ base64 = "0.22"
 dotenvy = "0.15"
 hex = "0.4"
 rand = "0.8"
+russh = "0.66"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "derive"] }
 ssh-key = { version = "0.6", features = ["ed25519", "rand_core"] }
 thiserror = "2"
