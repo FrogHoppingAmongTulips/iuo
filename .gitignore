@@ -1,7 +1,6 @@
-/target
-/.tgcloud
-/web/node_modules
-/web/dist
+/node_modules
+/dist
+/src-tauri/target
 *.tsbuildinfo
 .env
 *.db
